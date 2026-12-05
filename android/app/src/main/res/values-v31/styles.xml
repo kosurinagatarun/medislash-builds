@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ draws its own launch screen with the app icon. A blank icon leaves only the
+         background, so the app's opening animation is the single splash people see. -->
+    <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
+        <item name="android:windowBackground">@drawable/launch_background</item>
+        <item name="android:windowSplashScreenBackground">@color/medislash_splash_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
+        <item name="android:statusBarColor">@color/medislash_splash_bg</item>
+        <item name="android:navigationBarColor">@color/medislash_splash_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

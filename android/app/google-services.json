@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "329750752961",
+    "project_id": "medislash",
+    "storage_bucket": "medislash.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:329750752961:android:caf7fcefa4cd4c6f432e40",
+        "android_client_info": {
+          "package_name": "in.medislash.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyPLACEHOLDERPLACEHOLDERPLACEHOLDE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
