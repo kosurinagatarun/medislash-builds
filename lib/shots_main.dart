@@ -21,7 +21,6 @@ const _screens = <(String, String)>[
   ('06-departments', '/departments'),
   ('07-doctor-profile', '/doctor/887'),
   ('08-search', '/search?q=cardiologist'),
-  ('09-lab-tests', '/lab-tests'),
   ('10-ambulance', '/ambulance-service'),
   ('11-home-care', '/home-care'),
   ('12-login', '/login'),
@@ -78,6 +77,9 @@ Future<void> main() async {
   await open('/doctors');
   await _shot('17-doctors-dark');
   container.read(appearanceProvider.notifier).state = AppAppearance.light;
+  // Last of the signed-out screens, because the Android emulator dropped around here before.
+  await open('/lab-tests');
+  await _shot('09-lab-tests');
   container.read(onboardingDoneProvider.notifier).state = false;
   await _shot('18-welcome');
   _mark('END');
