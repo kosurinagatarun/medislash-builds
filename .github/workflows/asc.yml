@@ -1,0 +1,47 @@
+# App Store Connect check or review submission. Starts only by hand. Release stays manual.
+name: App Store Connect
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: inspect (read only) or submit
+        type: choice
+        options: [inspect, submit]
+        default: inspect
+      version:
+        default: "2.1.0"
+      build:
+        default: "202612051120"
+
+permissions:
+  contents: read
+
+concurrency: ios-upload
+
+jobs:
+  asc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      MODE: ${{ inputs.mode }}
+      VERSION: ${{ inputs.version }}
+      BUILD: ${{ inputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run
+        env:
+          P8: ${{ secrets.ASC_KEY_P8 }}
+          REVIEW_PHONE: ${{ secrets.REVIEW_PHONE }}
+          REVIEW_CODE: ${{ secrets.REVIEW_CODE }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/private_keys"
+          (umask 077; printf '%s\n' "$P8" | tr -d '\r' > "$HOME/private_keys/AuthKey_$ASC_KEY_ID.p8")
+          unset P8
+          python3 tool/asc.py "$MODE" "$VERSION" "$BUILD"
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$HOME/private_keys"
