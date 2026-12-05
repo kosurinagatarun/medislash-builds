@@ -13,20 +13,14 @@ import "package:medislashapk/features/onboarding/data/onboarding_providers.dart"
 const _tabs = {'/', '/doctors', '/map', '/diagnostics', '/hospitals'};
 
 const _screens = <(String, String)>[
-  ('01-home', '/'),
-  ('02-doctors', '/doctors'),
-  ('03-map', '/map'),
-  ('04-labs', '/diagnostics'),
-  ('05-hospitals', '/hospitals'),
-  ('06-departments', '/departments'),
-  ('07-doctor-profile', '/doctor/887'),
-  ('08-search', '/search?q=cardiologist'),
-  ('10-ambulance', '/ambulance-service'),
-  ('11-home-care', '/home-care'),
-  ('12-login', '/login'),
-  ('13-signup', '/signup'),
-  ('14-appearance', '/appearance'),
-  ('15-about', '/about-us'),
+  ('1-home', '/'),
+  ('2-doctors', '/doctors'),
+  ('3-doctor-profile', '/doctor/887'),
+  ('4-hospitals', '/hospitals'),
+  ('5-labs', '/diagnostics'),
+  ('6-map', '/map'),
+  ('7-departments', '/departments'),
+  ('8-home-care', '/home-care'),
 ];
 
 /// The iPhone run reads this file; Android reads the log.
@@ -67,16 +61,11 @@ Future<void> main() async {
     }
   }
 
-  // Short check: stay on the map for a long time, then the doctor profile.
-  await open('/doctors/'.substring(0, 8));
-  await _wait(10);
-  await open('/map');
-  await _shot('m1-map-10s', settle: 10);
-  await _shot('m2-map-30s', settle: 12);
-  await _shot('m3-map-60s', settle: 22);
-  await open('/doctor/887');
-  await _shot('m4-doctor', settle: 25);
-  debugPrint('screens: ${_screens.length} ${DateTime.now()} ${DateTime.now().timeZoneName}');
+  // App Store screenshots: give photos and the map time to load.
+  for (final (name, path) in _screens) {
+    await open(path);
+    await _shot(name, settle: 30);
+  }
   _mark('END');
   debugPrint('SHOT_END');
 }

@@ -10,7 +10,8 @@ def ready():
     if platform == 'ios':
         sh('xcrun', 'simctl', 'privacy', device, 'grant', 'location', APP)
         sh('xcrun', 'simctl', 'location', device, 'set', '17.4400,78.3800')
-        sh('xcrun', 'simctl', 'status_bar', device, 'override', '--time', '10:00', '--batteryLevel', '100')
+        sh('xcrun', 'simctl', 'status_bar', device, 'override', '--time', '9:41', '--batteryLevel', '100',
+           '--batteryState', 'charged', '--cellularBars', '4', '--wifiBars', '3')
     else:
         for p in ('ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'POST_NOTIFICATIONS'):
             sh('adb', 'shell', 'pm', 'grant', APP, 'android.permission.' + p)
