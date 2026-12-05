@@ -1,0 +1,77 @@
+name: medislashapk
+description: Medislash — native healthcare shell for medislash.in (WebView + Material 3).
+publish_to: "none"
+
+# Version format: MAJOR.MINOR.PATCH+BUILD
+# - 2.0.21 → versionName (Play Store / in-app)
+# - +7     → versionCode (must increase each Play upload)
+version: 2.1.0+11
+
+environment:
+  sdk: ^3.10.1
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+  flutter_riverpod: ^2.6.1
+  flutter_inappwebview: ^6.1.5
+  shimmer: ^3.0.0
+  connectivity_plus: ^6.1.4
+  url_launcher: ^6.3.1
+  permission_handler: ^11.4.0
+  path_provider: ^2.1.5
+  dio: ^5.7.0
+  flutter_local_notifications: ^18.0.1
+  firebase_core: ^3.13.0
+  firebase_messaging: ^15.2.5
+  app_links: ^6.4.0
+  share_plus: ^10.1.4
+  package_info_plus: ^8.1.2
+  go_router: ^14.8.1
+  flutter_secure_storage: ^9.2.4
+  shared_preferences: ^2.5.3
+  cached_network_image: ^3.4.1
+  flutter_svg: ^2.0.17
+  intl: ^0.20.2
+  flutter_html: ^3.0.0
+  equatable: ^2.0.7
+  flutter_cashfree_pg_sdk: ^2.2.9+47
+  file_picker: ^8.3.7
+  google_fonts: ^6.2.1
+  geolocator: ^14.0.2
+  flutter_map: ^8.3.1
+  latlong2: ^0.10.1
+  qr_flutter: ^4.1.0
+  uuid: ^4.5.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/branding/
+    - assets/home/
+    - assets/design/
+    # Bundled so the first launch never waits for a font download (OFL.txt).
+    - assets/google_fonts/
+    # Play Console domain ownership APK verification (do not rename)
+    - assets/adi-registration.properties
+
+  fonts:
+    - family: Figtree
+      fonts:
+        - asset: assets/google_fonts/Figtree-Regular.ttf
+        - asset: assets/google_fonts/Figtree-Medium.ttf
+          weight: 500
+        - asset: assets/google_fonts/Figtree-SemiBold.ttf
+          weight: 600
+        - asset: assets/google_fonts/Figtree-Bold.ttf
+          weight: 700
+        - asset: assets/google_fonts/Figtree-ExtraBold.ttf
+          weight: 800

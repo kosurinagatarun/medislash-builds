@@ -1,0 +1,28 @@
+# iOS compile check on a GitHub Mac. No signing, no upload.
+name: iOS build check
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Flutter
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --depth 1 --branch 3.38.3 https://github.com/flutter/flutter.git
+          echo "$PWD/flutter/bin" >> "$GITHUB_PATH"
+      - name: Versions
+        run: xcodebuild -version && flutter --version
+      - name: Get packages
+        run: flutter pub get
+      - name: Build iOS without signing
+        run: flutter build ios --release --no-codesign
