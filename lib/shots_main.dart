@@ -67,21 +67,16 @@ Future<void> main() async {
     }
   }
 
-  for (final (name, path) in _screens) {
-    await open(path);
-    await _shot(name);
-  }
-  container.read(appearanceProvider.notifier).state = AppAppearance.dark;
-  await open('/');
-  await _shot('16-home-dark');
-  await open('/doctors');
-  await _shot('17-doctors-dark');
-  container.read(appearanceProvider.notifier).state = AppAppearance.light;
-  // Last of the signed-out screens, because the Android emulator dropped around here before.
-  await open('/lab-tests');
-  await _shot('09-lab-tests');
-  container.read(onboardingDoneProvider.notifier).state = false;
-  await _shot('18-welcome');
+  // Short check: stay on the map for a long time, then the doctor profile.
+  await open('/doctors/'.substring(0, 8));
+  await _wait(10);
+  await open('/map');
+  await _shot('m1-map-10s', settle: 10);
+  await _shot('m2-map-30s', settle: 12);
+  await _shot('m3-map-60s', settle: 22);
+  await open('/doctor/887');
+  await _shot('m4-doctor', settle: 25);
+  debugPrint('screens: ${_screens.length} ${DateTime.now()} ${DateTime.now().timeZoneName}');
   _mark('END');
   debugPrint('SHOT_END');
 }
