@@ -1,4 +1,6 @@
 // Screenshot tour of public screens, used only by the compare build. No sign-in, no forms.
+import "dart:io";
+
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 
@@ -28,10 +30,14 @@ const _screens = <(String, String)>[
   ('15-about', '/about-us'),
 ];
 
+/// The iPhone run reads this file; Android reads the log.
+void _mark(String value) => File('${Directory.systemTemp.path}/shot.txt').writeAsStringSync(value);
+
 Future<void> _wait(int seconds) => Future<void>.delayed(Duration(seconds: seconds));
 
 Future<void> _shot(String name, {int settle = 14}) async {
   await _wait(settle);
+  _mark(name);
   debugPrint('SHOT_NOW $name');
   await _wait(8);
 }
@@ -47,6 +53,7 @@ Future<void> main() async {
   );
   runApp(UncontrolledProviderScope(container: container, child: const MedislashApp()));
   await _wait(5);
+  _mark('READY');
   debugPrint('SHOT_READY');
   await _wait(25);
 
@@ -73,5 +80,6 @@ Future<void> main() async {
   container.read(appearanceProvider.notifier).state = AppAppearance.light;
   container.read(onboardingDoneProvider.notifier).state = false;
   await _shot('18-welcome');
+  _mark('END');
   debugPrint('SHOT_END');
 }

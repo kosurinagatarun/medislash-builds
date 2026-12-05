@@ -72,6 +72,9 @@ jobs:
           target: google_apis
           profile: pixel_6
           disk-size: 6G
+          ram-size: 4096M
+          cores: 3
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: python3 tool/shots.py android emulator-5554
       - uses: actions/upload-artifact@v4
         if: always()
