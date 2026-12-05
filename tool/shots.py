@@ -15,6 +15,10 @@ def ready():
         for p in ('ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'POST_NOTIFICATIONS'):
             sh('adb', 'shell', 'pm', 'grant', APP, 'android.permission.' + p)
         sh('adb', 'emu', 'geo', 'fix', '78.38', '17.44')
+        # The slow emulator launcher puts up "isn't responding" boxes over the app.
+        sh('adb', 'shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1')
+        sh('adb', 'shell', 'am', 'force-stop', 'com.google.android.apps.nexuslauncher')
+        sh('adb', 'shell', 'am', 'start', '-n', APP + '/.MainActivity')
 
 def shot(name):
     path = 'shots/%s.png' % name
