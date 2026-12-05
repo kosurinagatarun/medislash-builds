@@ -116,7 +116,7 @@ final class _DiscoveryMapViewState extends ConsumerState<DiscoveryMapView> {
   Future<void> _focusPin() async {
     final id = widget.focus?.value;
     if (id == null || !_mapReady) return;
-    await _controller?.evaluateJavascript(source: 'window.focusPin(${jsonEncode(id)});');
+    await _controller?.evaluateJavascript(source: 'window.focusPin(${jsonEncode(id)}); true;');
   }
 
   @override
@@ -199,14 +199,15 @@ final class _DiscoveryMapViewState extends ConsumerState<DiscoveryMapView> {
           'icon': p.placeholderIcon == Icons.science_outlined ? 'lab' : 'hospital',
         },
     ]);
-    await c.evaluateJavascript(source: 'window.setPins($payload);');
+    // A plain value at the end: the iPhone web view may not finish a call without one.
+    await c.evaluateJavascript(source: 'window.setPins($payload); true;');
   }
 
   Future<void> _pushUserToMap() async {
     final c = _controller;
     if (c == null || _userLat == null || _userLng == null) return;
     await c.evaluateJavascript(
-      source: 'window.setUserLocation(${_userLat}, ${_userLng}, ${widget.nearbyZoom});',
+      source: 'window.setUserLocation(${_userLat}, ${_userLng}, ${widget.nearbyZoom}); true;',
     );
   }
 
@@ -415,11 +416,13 @@ final class _DiscoveryMapViewState extends ConsumerState<DiscoveryMapView> {
                     _controller = controller;
                     controller.addJavaScriptHandler(
                       handlerName: 'mapReady',
-                      callback: (args) async {
+                      callback: (args) {
                         _mapReady = true;
-                        await _pushPinsToMap();
-                        await _pushUserToMap();
+                        // Show the map first; filling it must never hold the loading cover up.
                         if (mounted) setState(() => _mapFailed = false);
+                        _pushPinsToMap();
+                        _pushUserToMap();
+                        return null;
                       },
                     );
                     controller.addJavaScriptHandler(
@@ -539,7 +542,7 @@ final class _DiscoveryMapViewState extends ConsumerState<DiscoveryMapView> {
                       _MapFab(
                         icon: Icons.zoom_out_map_rounded,
                         tooltip: 'Show all',
-                        onTap: () => _controller?.evaluateJavascript(source: 'window.showAllPins();'),
+                        onTap: () => _controller?.evaluateJavascript(source: 'window.showAllPins(); true;'),
                       ),
                     ],
                   ),
