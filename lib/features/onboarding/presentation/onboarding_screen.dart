@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:medislashapk/core/routing/pending_link.dart';
 import 'package:medislashapk/core/routing/app_router.dart';
 import 'package:medislashapk/core/routing/route_paths.dart';
 import 'package:medislashapk/core/theme/app_theme.dart';
+import 'package:medislashapk/features/onboarding/data/intro_content.dart';
 import 'package:medislashapk/features/onboarding/data/onboarding_providers.dart';
 
 const _art = 'assets/design';
@@ -22,7 +24,8 @@ final class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final _pages = PageController();
   int _index = 0;
 
-  static const _content = <_Page>[
+  /// Built in: shown until staff change a page in the portal, and whenever the server cannot be reached.
+  static const _defaults = <_Page>[
     _Page(
       title: 'Better care,\nat a better price',
       body: 'Consult trusted doctors in Hyderabad with MediSlash savings.',
@@ -56,12 +59,36 @@ final class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     ),
   ];
 
+  /// The built-in pages with whatever the portal changed laid over them.
+  List<_Page> _content = _defaults;
+
+  @override
+  void initState() {
+    super.initState();
+    _content = _merge(ref.read(introOverridesProvider));
+    ref.listenManual(introOverridesProvider, (_, next) {
+      final merged = _merge(next);
+      _precache(merged);
+      if (mounted) setState(() => _content = merged);
+    });
+  }
+
+  static List<_Page> _merge(List<IntroOverride> overrides) => [
+        for (var i = 0; i < _defaults.length; i++)
+          _defaults[i].withOverride(overrides.where((o) => o.page == i + 1).firstOrNull),
+      ];
+
+  void _precache(List<_Page> pages) {
+    for (final p in pages) {
+      final url = p.imageUrl;
+      precacheImage(url != null ? CachedNetworkImageProvider(url) : AssetImage(p.image) as ImageProvider, context, onError: (_, _) {});
+    }
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    for (final p in _content) {
-      precacheImage(AssetImage(p.image), context, onError: (_, _) {});
-    }
+    _precache(_content);
   }
 
   @override
@@ -293,6 +320,21 @@ final class _PageBody extends StatelessWidget {
       );
 }
 
+/// The page picture: the one staff uploaded, with the built-in one underneath while it loads or if it fails.
+Widget _picture(_Page page) {
+  final built = Image.asset(page.image, fit: BoxFit.cover, excludeFromSemantics: true);
+  final url = page.imageUrl;
+  if (url == null) return built;
+  return CachedNetworkImage(
+    imageUrl: url,
+    fit: BoxFit.cover,
+    fadeInDuration: const Duration(milliseconds: 150),
+    placeholder: (_, _) => built,
+    errorWidget: (_, _, _) => built,
+    imageBuilder: (_, provider) => Image(image: provider, fit: BoxFit.cover, excludeFromSemantics: true),
+  );
+}
+
 /// Rings, the arch and its two floating cards on a 375-wide artboard.
 final class _Visual extends StatelessWidget {
   const _Visual(this.page);
@@ -332,7 +374,7 @@ final class _Visual extends StatelessWidget {
                           right: 0,
                           bottom: 0,
                           height: page.cutOut ? 346 : 376,
-                          child: Image.asset(page.image, fit: BoxFit.cover, excludeFromSemantics: true),
+                          child: _picture(page),
                         ),
                         const Positioned.fill(
                           child: DecoratedBox(
@@ -403,7 +445,27 @@ final class _ChipCard extends StatelessWidget {
 }
 
 final class _Page {
-  const _Page({required this.title, required this.body, required this.button, required this.image, required this.cards, this.cutOut = false});
+  const _Page({required this.title, required this.body, required this.button, required this.image, required this.cards, this.cutOut = false, this.imageUrl});
+
+  /// This page with the portal's changes laid over it; empty fields keep the built-in value.
+  _Page withOverride(IntroOverride? o) {
+    if (o == null) return this;
+    return _Page(
+      title: o.title ?? title,
+      body: o.body ?? body,
+      button: o.button ?? button,
+      image: image,
+      imageUrl: o.imageUrl,
+      cutOut: o.cutOut ?? (o.imageUrl != null ? false : cutOut),
+      cards: [
+        cards[0].withText(o.chip1Title, o.chip1Line),
+        cards[1].withText(o.chip2Title, o.chip2Line),
+      ],
+    );
+  }
+
+  /// Address of a picture uploaded in the portal; null shows the built-in [image].
+  final String? imageUrl;
 
   final String title;
   final String body;
@@ -417,6 +479,9 @@ final class _Page {
 
 final class _Chip {
   const _Chip({this.left, this.right, required this.top, required this.icon, required this.title, required this.line, this.blue = false});
+
+  _Chip withText(String? newTitle, String? newLine) =>
+      _Chip(left: left, right: right, top: top, icon: icon, title: newTitle ?? title, line: newLine ?? line, blue: blue);
 
   final double? left;
   final double? right;
