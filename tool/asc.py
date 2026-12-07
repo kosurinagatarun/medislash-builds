@@ -184,14 +184,15 @@ def submit(version, number):
     print("SUBMITTED FOR REVIEW")
 
 
+EDITABLE = ("PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY")
 SHOT_SETS = {"APP_IPHONE_65": "store-images/iphone-65", "APP_IPAD_PRO_3GEN_129": "store-images/ipad-13"}
 
 
 def editable_version(version):
     target = next((v for v in versions() if v["attributes"]["versionString"] == version
-                   and v["attributes"].get("appStoreState") == "PREPARE_FOR_SUBMISSION"), None)
+                   and v["attributes"].get("appStoreState") in EDITABLE), None)
     if not target:
-        sys.exit(f"No version {version} in Prepare for Submission")
+        sys.exit(f"No editable version {version}")
     return target
 
 
