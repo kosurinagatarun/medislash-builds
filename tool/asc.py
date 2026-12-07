@@ -3,6 +3,7 @@
 The logs of this repository are public, so nothing personal or secret is printed.
 """
 import base64
+import hashlib
 import json
 import os
 import subprocess
@@ -183,8 +184,76 @@ def submit(version, number):
     print("SUBMITTED FOR REVIEW")
 
 
+SHOT_SETS = {"APP_IPHONE_65": "store-images/iphone-65", "APP_IPAD_PRO_3GEN_129": "store-images/ipad-13"}
+
+
+def editable_version(version):
+    target = next((v for v in versions() if v["attributes"]["versionString"] == version
+                   and v["attributes"].get("appStoreState") == "PREPARE_FOR_SUBMISSION"), None)
+    if not target:
+        sys.exit(f"No version {version} in Prepare for Submission")
+    return target
+
+
+def select_build(version, number):
+    """Attach a processed build to the prepared version. Does not submit."""
+    build = find_build(number)
+    if not build or build["attributes"]["processingState"] != "VALID":
+        sys.exit("The build is not ready")
+    vid = editable_version(version)["id"]
+    call("PATCH", f"/v1/appStoreVersions/{vid}/relationships/build", {"type": "builds", "id": build["id"]})
+    print("Build", number, "selected for", version)
+
+
+def upload_shots(version):
+    """Replace the screenshots of the prepared version with the files in store-images/. Does not submit."""
+    target = editable_version(version)
+    for loc in localizations(target["id"]):
+        sets = {s["attributes"]["screenshotDisplayType"]: s for s in
+                call("GET", f"/v1/appStoreVersionLocalizations/{loc['id']}/appScreenshotSets?limit=50")["data"]}
+        for kind, folder in SHOT_SETS.items():
+            files = sorted(f for f in os.listdir(folder) if f.endswith(".png"))
+            s = sets.get(kind) or call("POST", "/v1/appScreenshotSets", {
+                "type": "appScreenshotSets", "attributes": {"screenshotDisplayType": kind},
+                "relationships": {"appStoreVersionLocalization": {
+                    "data": {"type": "appStoreVersionLocalizations", "id": loc["id"]}}}})["data"]
+            for old in call("GET", f"/v1/appScreenshotSets/{s['id']}/appScreenshots?limit=50")["data"]:
+                call("DELETE", f"/v1/appScreenshots/{old['id']}")
+            ids = []
+            for name in files:
+                with open(os.path.join(folder, name), "rb") as fh:
+                    data = fh.read()
+                shot = call("POST", "/v1/appScreenshots", {
+                    "type": "appScreenshots", "attributes": {"fileName": name, "fileSize": len(data)},
+                    "relationships": {"appScreenshotSet": {"data": {"type": "appScreenshotSets", "id": s["id"]}}}})["data"]
+                for op in shot["attributes"]["uploadOperations"]:
+                    part = data[op["offset"]:op["offset"] + op["length"]]
+                    req = urllib.request.Request(op["url"], data=part, method=op["method"],
+                                                 headers={h["name"]: h["value"] for h in op.get("requestHeaders") or []})
+                    urllib.request.urlopen(req, timeout=120).read()
+                call("PATCH", f"/v1/appScreenshots/{shot['id']}", {
+                    "type": "appScreenshots", "id": shot["id"],
+                    "attributes": {"uploaded": True, "sourceFileChecksum": hashlib.md5(data).hexdigest()}})
+                ids.append(shot["id"])
+            call("PATCH", f"/v1/appScreenshotSets/{s['id']}/relationships/appScreenshots",
+                 [{"type": "appScreenshots", "id": i} for i in ids])
+            print(f"{loc['attributes']['locale']} {kind}: {len(ids)} uploaded")
+            states = []
+            for _ in range(30):
+                states = [(x["attributes"].get("assetDeliveryState") or {}).get("state") for x in
+                          call("GET", f"/v1/appScreenshotSets/{s['id']}/appScreenshots?limit=50")["data"]]
+                if all(st in ("COMPLETE", "FAILED") for st in states):
+                    break
+                time.sleep(10)
+            print("  states:", ", ".join(str(st) for st in states))
+
+
 if __name__ == "__main__":
     mode, version, number = sys.argv[1:4]
     if mode == "submit":
         submit(version, number)
+    elif mode == "shots":
+        upload_shots(version)
+    elif mode == "select":
+        select_build(version, number)
     report(number)
