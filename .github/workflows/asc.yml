@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: inspect (read only), select (attach build), shots (replace screenshots) or submit
+        description: inspect (read only), testflight (public link), select (attach build), shots (replace screenshots) or submit
         type: choice
-        options: [inspect, select, shots, submit]
+        options: [inspect, testflight, select, shots, submit]
         default: inspect
       version:
         default: "2.1.0"

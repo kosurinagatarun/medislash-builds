@@ -249,8 +249,43 @@ def upload_shots(version):
             print("  states:", ", ".join(str(st) for st in states))
 
 
+def testflight():
+    """Public TestFlight link: newest valid build goes to the group 'Public testers'. Does not touch the App Store version."""
+    builds = call("GET", "/v1/builds?" + urllib.parse.urlencode(
+        {"filter[app]": APP_ID, "sort": "-uploadedDate", "limit": 5}))["data"]
+    build = next((b for b in builds if b["attributes"]["processingState"] == "VALID" and not b["attributes"].get("expired")), None)
+    if not build:
+        sys.exit("No processed build yet, try again in a few minutes")
+    print("Newest valid build:", build["attributes"]["version"])
+    groups = call("GET", f"/v1/apps/{APP_ID}/betaGroups?limit=50")["data"]
+    group = next((g for g in groups if g["attributes"]["name"] == "Public testers"), None)
+    if not group:
+        group = call("POST", "/v1/betaGroups", {
+            "type": "betaGroups",
+            "attributes": {"name": "Public testers", "publicLinkEnabled": True, "publicLinkLimitEnabled": False,
+                           "feedbackEnabled": True},
+            "relationships": {"app": {"data": {"type": "apps", "id": APP_ID}}}})["data"]
+    elif not group["attributes"].get("publicLinkEnabled"):
+        group = call("PATCH", f"/v1/betaGroups/{group['id']}", {
+            "type": "betaGroups", "id": group["id"], "attributes": {"publicLinkEnabled": True}})["data"]
+    call("POST", f"/v1/betaGroups/{group['id']}/relationships/builds", [{"type": "builds", "id": build["id"]}])
+    print("Build added to Public testers")
+    try:
+        call("POST", "/v1/betaAppReviewSubmissions", {
+            "type": "betaAppReviewSubmissions",
+            "relationships": {"build": {"data": {"type": "builds", "id": build["id"]}}}})
+        print("Sent for TestFlight review")
+    except SystemExit:
+        print("Review submission not accepted (may already be approved or in review)")
+    group = call("GET", f"/v1/betaGroups/{group['id']}")["data"]
+    print("PUBLIC LINK:", group["attributes"].get("publicLink"))
+
+
 if __name__ == "__main__":
     mode, version, number = sys.argv[1:4]
+    if mode == "testflight":
+        testflight()
+        sys.exit(0)
     if mode == "submit":
         submit(version, number)
     elif mode == "shots":
