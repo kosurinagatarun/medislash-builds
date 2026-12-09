@@ -12,6 +12,9 @@ import 'package:medislashapk/core/payments/payment_service.dart';
 import 'package:medislashapk/core/routing/route_paths.dart';
 import 'package:medislashapk/core/theme/app_icons.dart';
 import 'package:medislashapk/core/theme/app_theme.dart';
+import 'package:medislashapk/features/labs/data/lab_coupon.dart';
+import 'package:medislashapk/features/labs/presentation/lab_offers_sheet.dart';
+import 'package:medislashapk/shared/widgets/design/coupon_box.dart';
 import 'package:medislashapk/features/account/presentation/account_screens.dart';
 import 'package:medislashapk/features/auth/presentation/login_dialog.dart';
 import 'package:medislashapk/features/labs/data/diagnostic_centre_pricing.dart';
@@ -282,6 +285,15 @@ final class DiagnosticsCheckoutScreen extends ConsumerStatefulWidget {
 final class _DiagnosticsCheckoutScreenState extends ConsumerState<DiagnosticsCheckoutScreen> {
   bool _loading = false;
   int _step = 0;
+
+  /// Lab coupon the server accepted; its discount and payable amount come from the server.
+  LabCouponQuote? _coupon;
+
+  /// Offers for this cart, fetched when the payment step opens. Null until then.
+  LabOffers? _offers;
+  bool _offersLoading = false;
+  bool _autoApplied = false;
+  String _offersFor = '';
   String? _gateway = 'cashfree';
   String _collectionType = 'lab_visit';
   DateTime _collectionDate = DateTime.now();
@@ -332,6 +344,37 @@ final class _DiagnosticsCheckoutScreenState extends ConsumerState<DiagnosticsChe
     });
   }
 
+  /// Asks the server for this cart's offers, applies a coupon link that was opened, else the best offer (once).
+  Future<void> _loadOffers(String centreId, List<CartItem> cart) async {
+    if (centreId.isEmpty || cart.isEmpty) return;
+    final patients = _selectedMemberIds.isEmpty ? 1 : _selectedMemberIds.length;
+    final key = '$centreId|$_collectionType|$patients|${labCouponItems(cart)}';
+    if (_offersLoading || key == _offersFor) return;
+    _offersLoading = true;
+    _offersFor = key;
+    final offers = await fetchLabOffers(ref, centreId: centreId, cart: cart, collectionType: _collectionType, patients: patients);
+    if (!mounted) return;
+    LabCouponQuote? auto;
+    final pending = PendingLabCoupon.code;
+    if (pending != null) {
+      PendingLabCoupon.code = null;
+      final r = await checkLabCoupon(ref, code: pending, centreId: centreId, cart: cart, collectionType: _collectionType, patients: patients);
+      if (!mounted) return;
+      auto = r.value;
+      _snack(auto != null ? 'Coupon ${auto.code} applied' : r.message);
+    }
+    setState(() {
+      _offers = offers;
+      _offersLoading = false;
+      // The coupon on screen is re-checked when the cart or collection type changes, so it can never be stale.
+      if (_coupon != null) _coupon = offers.offers.where((o) => o.eligible && o.code == _coupon!.code).firstOrNull?.toQuote();
+      if (_coupon == null && !_autoApplied) {
+        _autoApplied = true;
+        _coupon = auto ?? offers.best?.toQuote();
+      }
+    });
+  }
+
   Future<void> _placeOrder() async {
     final ok = await ensureLoggedInDialog(
       context,
@@ -376,6 +419,7 @@ final class _DiagnosticsCheckoutScreenState extends ConsumerState<DiagnosticsChe
     if (!mounted) return;
 
     final platformFee = ref.read(diagnosticsPlatformFeeProvider);
+    final payable = _coupon?.payable ?? platformFee;
     final dateYmd = DateFormat('yyyy-MM-dd').format(_collectionDate);
     final orderPayload = {
       'user_id': user.id,
@@ -387,8 +431,9 @@ final class _DiagnosticsCheckoutScreenState extends ConsumerState<DiagnosticsChe
       'payment_mode': 'online',
       'payment_status': 'pending',
       'status': 'pending',
-      'total_amount': platformFee,
+      'total_amount': payable,
       'platform_fee': platformFee,
+      if (_coupon != null) ...{'coupon_code': _coupon!.code, ...bookingChannel()},
       'items': cart.map((e) {
         final isPkg = e.extra['is_package'] == true;
         if (isPkg) {
@@ -428,13 +473,13 @@ final class _DiagnosticsCheckoutScreenState extends ConsumerState<DiagnosticsChe
       }
 
       final payment = await ref.read(cashfreePaymentServiceProvider).pay(
-            amountInr: platformFee,
+            amountInr: payable,
             paymentType: 'DiagnosticsOrder',
             payload: {
               ...orderPayload,
               'id': orderId,
               'name': _patientName.text.trim().isNotEmpty ? _patientName.text.trim() : user.displayName,
-              'desc': 'Platform fee',
+              'desc': _coupon == null ? 'Platform fee' : 'Platform fee (coupon ${_coupon!.code})',
             },
           );
 
@@ -621,6 +666,7 @@ final class _DiagnosticsCheckoutScreenState extends ConsumerState<DiagnosticsChe
 
     final cartTotal = ref.watch(diagnosticsCartTotalProvider);
     final platformFee = ref.watch(diagnosticsPlatformFeeProvider);
+    final payable = _coupon?.payable ?? platformFee;
     final gateways = ref.watch(paymentGatewaysProvider);
     final centreId = diagnosticsCartCentreId(cart);
     final labName = (cart.first.extra['labName'] ?? cart.first.extra['centre_name'] ?? 'Lab').toString();
@@ -629,6 +675,7 @@ final class _DiagnosticsCheckoutScreenState extends ConsumerState<DiagnosticsChe
     final labPlace = centre == null ? labName : (labArea(centre).isEmpty ? labName : labArea(centre));
     final homeOk = centre != null && labHomeCollection(centre);
     final dateYmd = DateFormat('yyyy-MM-dd').format(_collectionDate);
+    if (_step == 1) WidgetsBinding.instance.addPostFrameCallback((_) => _loadOffers(centreId, cart));
     final slotsAsync = centreId.isEmpty ? null : ref.watch(suggestedSlotsProvider(SuggestedSlotsQuery(centreId: centreId, dateYmd: dateYmd)));
     // Keep the family list warm for the patient sheet.
     ref.watch(familyMembersProvider);
@@ -704,7 +751,7 @@ final class _DiagnosticsCheckoutScreenState extends ConsumerState<DiagnosticsChe
         key: const ValueKey('checkout'),
         title: 'Checkout',
         onBack: () => setState(() => _step = 0),
-        bottom: DsButton('Pay ${inr(platformFee)}', kind: DsButtonKind.success, loading: _loading, onPressed: _placeOrder),
+        bottom: DsButton('Pay ${rupees(payable)}', kind: DsButtonKind.success, loading: _loading, onPressed: _placeOrder),
         children: [
           const PartTitle('Sample collection', top: 4, size: 18),
           _CollectionOption(
@@ -722,10 +769,47 @@ final class _DiagnosticsCheckoutScreenState extends ConsumerState<DiagnosticsChe
           const SizedBox(height: 12),
           if (_collectionTime == null) times else DsGroup(children: [DsRow(icon: AppIcons.clock, title: _collectionTime!, subtitle: 'Collection time', onTap: () => setState(() => _step = 0))]),
           const SizedBox(height: 14),
+          if (centreId.isNotEmpty) ...[
+            if (_coupon != null) LabSavedBanner(coupon: _coupon!),
+            if ((_offers?.offers.isNotEmpty ?? false) || _offers?.referral != null)
+              DsGroup(children: [
+                DsRow(
+                  icon: Icons.local_offer_outlined,
+                  tone: DsTone.green,
+                  title: 'Offers for you',
+                  subtitle: (_offers!.usable.isEmpty) ? 'See what unlocks with your cart' : '${_offers!.usable.length} available · best saves ${rupees(_offers!.best?.discountTotal ?? 0)}',
+                  onTap: () => showLabOffersSheet(
+                    context,
+                    offers: _offers!,
+                    appliedCode: _coupon?.code,
+                    onApply: (o) => setState(() {
+                      _coupon = o.toQuote();
+                      _autoApplied = true;
+                    }),
+                  ),
+                ),
+              ]),
+            const SizedBox(height: 10),
+            CouponBox<LabCouponQuote>(
+              appliedText: _coupon?.summary,
+              check: (code) => checkLabCoupon(ref, code: code, centreId: '${centre?['id'] ?? centreId}', cart: cart, collectionType: _collectionType, patients: _selectedMemberIds.isEmpty ? 1 : _selectedMemberIds.length),
+              enabled: !_loading,
+              onChanged: (c) => setState(() {
+                _coupon = c;
+                _autoApplied = true;
+              }),
+            ),
+          ],
           DsSummary(
-            [('Tests, paid at the lab', inr(cartTotal)), ('Platform fee', inr(platformFee))],
+            [
+              ('Tests, paid at the lab', inr(cartTotal)),
+              if (_coupon != null && _coupon!.providerDiscount > 0) ('Coupon ${_coupon!.code} off lab price', '- ${rupees(_coupon!.providerDiscount)}'),
+              ('Platform fee', rupees(platformFee)),
+              if (_coupon != null && _coupon!.discount > 0) ('Coupon ${_coupon!.code} off platform fee', '- ${rupees(_coupon!.discount)}'),
+              if (_coupon != null && _coupon!.providerDiscount > 0 && _coupon!.payAtLab != null) ('To pay at the lab', rupees(_coupon!.payAtLab!)),
+            ],
             totalLabel: 'Pay online',
-            total: inr(platformFee),
+            total: rupees(payable),
           ),
           const DsLabel('Patient'),
           DsGroup(children: [DsRow(icon: AppIcons.profile, title: patient.isEmpty ? 'Add patient details' : patient, subtitle: _patientPhone.text.trim(), onTap: _editPatient)]),

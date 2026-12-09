@@ -35,6 +35,8 @@ import 'package:medislashapk/shared/widgets/payment_policy_note.dart';
 import 'package:medislashapk/shared/widgets/payment_widgets.dart';
 import 'package:medislashapk/shared/widgets/time_slot_picker.dart';
 import 'package:medislashapk/features/book/data/hospital_fee.dart';
+import 'package:medislashapk/features/book/data/coupon.dart';
+import 'package:medislashapk/shared/widgets/design/coupon_box.dart';
 
 export 'package:medislashapk/features/book/presentation/appointment_detail_screen.dart';
 export 'package:medislashapk/features/book/presentation/visit_pass_screen.dart';
@@ -143,6 +145,9 @@ final class _AppointmentFlowScreenState extends ConsumerState<AppointmentFlowScr
   List<PickedUploadFile> _reports = const [];
   bool _doctorTypeInitialized = false;
 
+  /// Coupon accepted by the server for the hospital chosen below; cleared when the hospital changes.
+  AppliedCoupon? _coupon;
+
   List<DateTime> get _bookingDates {
     final today = DateTime.now();
     final start = DateTime(today.year, today.month, today.day);
@@ -194,6 +199,7 @@ final class _AppointmentFlowScreenState extends ConsumerState<AppointmentFlowScr
   void _onBranchSelected(Map<String, dynamic> branch, Map<String, dynamic> doctor) {
     setState(() {
       _selectedBranch = branch;
+      _coupon = null;
       _clearSlotSelection();
       final effective = mergeDoctorWithBranch(doctor, branch);
       final types = availableAppointmentTypes(effective);
@@ -257,6 +263,8 @@ final class _AppointmentFlowScreenState extends ConsumerState<AppointmentFlowScr
     String? paymentTransactionId,
     double zoomVideoFee = 0,
     double zoomPayableTotal = 0,
+    double? payNow,
+    double couponOffAmount = 0,
   }) {
     final user = ref.read(authStateProvider).user!;
     final memberId = _selectedMember?['id'] ?? user.id;
@@ -267,7 +275,7 @@ final class _AppointmentFlowScreenState extends ConsumerState<AppointmentFlowScr
     final platformOnly = bookingOption == 'pay_platform_fee';
     final onlineTotal = fullFee
         ? zoomPayableTotal.toStringAsFixed(2)
-        : (platformOnly ? platformFee.toStringAsFixed(2) : '0');
+        : (platformOnly ? (payNow ?? platformFee).toStringAsFixed(2) : '0');
     final description = fullFee ? 'Zoom video consultation (full payment) + platform fee' : 'Platform fee';
 
     return {
@@ -283,7 +291,7 @@ final class _AppointmentFlowScreenState extends ConsumerState<AppointmentFlowScr
       'payment_status': paymentStatus,
       'fee': fullFee
           ? zoomVideoFee.toStringAsFixed(2)
-          : (platformOnly ? platformFee.toStringAsFixed(2) : '0'),
+          : (platformOnly ? (payNow ?? platformFee).toStringAsFixed(2) : '0'),
       'total_amount': onlineTotal,
       'unit_total_amount': onlineTotal,
       'invoice_description': description,
@@ -297,6 +305,7 @@ final class _AppointmentFlowScreenState extends ConsumerState<AppointmentFlowScr
       'tax': '0',
       'unit_tax_amount': '0',
       'estimated_hospital_amount': payableAtHospital.toStringAsFixed(2),
+      ...couponBookingFields(_coupon, couponOffAmount),
       if (_reason.text.trim().isNotEmpty) 'patient_reason': _reason.text.trim(),
       if (_appointmentType == '4' && _visitAddress.text.trim().isNotEmpty)
         'visit_address': _visitAddress.text.trim(),
@@ -358,12 +367,16 @@ final class _AppointmentFlowScreenState extends ConsumerState<AppointmentFlowScr
     final platformFee = ref.read(appointmentPlatformFeeProvider);
     final serviceFee = appointmentServiceFee(doctor, _appointmentType);
     final discount = appointmentServiceDiscount(doctor, _appointmentType, serviceFee);
-    final payableAtHospital = (serviceFee - discount).clamp(0, double.infinity).toDouble();
+    final couponSaving = couponOff(serviceFee, _coupon);
+    final payableAtHospital = (serviceFee - discount - couponSaving).clamp(0, double.infinity).toDouble();
 
     final isZoomFullFee = _appointmentType == '2' &&
         isZoomType(videoTypeForDoctor(doctor)) &&
         modes.appointmentZoomFullFeeOnline;
     final zoomPayableTotal = double.parse((payableAtHospital + platformFee).toStringAsFixed(2));
+    // A platform-fee coupon lowers the fee paid online; it never touches a consultation fee paid in full online.
+    final feeSaving = isZoomFullFee ? 0.0 : couponFeeOff(platformFee, _coupon);
+    final payNow = double.parse((platformFee - feeSaving).toStringAsFixed(2));
     if (isZoomFullFee && serviceFee <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -396,10 +409,12 @@ final class _AppointmentFlowScreenState extends ConsumerState<AppointmentFlowScr
         paymentMethod: 'Online',
         zoomVideoFee: serviceFee,
         zoomPayableTotal: zoomPayableTotal,
+        payNow: payNow,
+        couponOffAmount: isZoomFullFee && _coupon?.onPlatformFee == true ? 0 : (_coupon?.onPlatformFee == true ? feeSaving : couponSaving),
       );
 
       final payment = await ref.read(cashfreePaymentServiceProvider).pay(
-            amountInr: isZoomFullFee ? zoomPayableTotal : platformFee,
+            amountInr: isZoomFullFee ? zoomPayableTotal : payNow,
             paymentType: isZoomFullFee ? 'AppointmentZoomFull' : 'Appointment',
             payload: paymentPayload,
           );
@@ -572,14 +587,16 @@ final class _AppointmentFlowScreenState extends ConsumerState<AppointmentFlowScr
 
         final serviceFee = appointmentServiceFee(doctor, _appointmentType);
         final discount = appointmentServiceDiscount(doctor, _appointmentType, serviceFee);
-        final payableAtHospital = (serviceFee - discount).clamp(0, double.infinity).toDouble();
+        final couponSaving = couponOff(serviceFee, _coupon);
+        final payableAtHospital = (serviceFee - discount - couponSaving).clamp(0, double.infinity).toDouble();
         // Hospital publishes no consultation price: say so instead of printing "0".
         final noPublishedFee = isHospitalTariffFee(serviceFee);
         final isZoomFullFee = _appointmentType == '2' &&
             isZoomType(videoTypeForDoctor(doctor)) &&
             (paymentModes.valueOrNull?.appointmentZoomFullFeeOnline ?? true);
         final zoomPayableTotal = double.parse((payableAtHospital + platformFee).toStringAsFixed(2));
-        final onlinePayable = isZoomFullFee ? zoomPayableTotal : platformFee;
+        final feeSaving = isZoomFullFee ? 0.0 : couponFeeOff(platformFee, _coupon);
+        final onlinePayable = isZoomFullFee ? zoomPayableTotal : double.parse((platformFee - feeSaving).toStringAsFixed(2));
         final doctorName = '${doctor['f_name'] ?? ''} ${doctor['l_name'] ?? ''}'.trim();
         final memberName = _selectedMember == null
             ? ''
@@ -626,7 +643,7 @@ final class _AppointmentFlowScreenState extends ConsumerState<AppointmentFlowScr
           action = DsButton('Continue', onPressed: canContinueFromPatient ? () => _goToStep(3) : null);
         } else if (step == 3) {
           action = DsButton(
-            isZoomFullFee ? 'Pay ₹${onlinePayable.toStringAsFixed(onlinePayable % 1 == 0 ? 0 : 2)}' : 'Pay ₹${platformFee.toStringAsFixed(0)}',
+            'Pay ₹${onlinePayable.toStringAsFixed(onlinePayable % 1 == 0 ? 0 : 2)}',
             kind: DsButtonKind.success,
             loading: _loading,
             onPressed: canPay ? () => _book(doctor) : null,
@@ -778,6 +795,18 @@ final class _AppointmentFlowScreenState extends ConsumerState<AppointmentFlowScr
                     TextField(controller: _visitAddress, maxLines: 2, decoration: dsInput(hint: 'Home visit address', icon: Icons.home_outlined)),
                     const SizedBox(height: 12),
                   ],
+                  if (!noPublishedFee && serviceFee > 0)
+                    CouponBox<AppliedCoupon>(
+                      appliedText: _coupon == null
+                          ? null
+                          : '${_coupon!.title} applied · ${_coupon!.percent == _coupon!.percent.roundToDouble() ? _coupon!.percent.round() : _coupon!.percent}% off${_coupon!.onPlatformFee ? (isZoomFullFee ? ' (platform-fee bookings only, not this video call)' : ' the platform fee') : ''}',
+                      check: (code) async {
+                        final r = await checkCoupon(ref, code: code, clinicId: '${doctor['clinic_id'] ?? ''}', userId: '${auth.user?.id ?? ''}');
+                        return (value: r.coupon, message: r.message);
+                      },
+                      enabled: !_loading,
+                      onChanged: (c) => setState(() => _coupon = c),
+                    ),
                   PaymentSummaryCard(
                     lines: [
                       ('Date', '${DateFormat('EEE, d MMM').format(_selectedDate)} · ${_selectedSlot?.displayLabel ?? '—'}'),
@@ -785,8 +814,10 @@ final class _AppointmentFlowScreenState extends ConsumerState<AppointmentFlowScr
                       if (_appointmentType != '1') ('Visit type', appointmentTypeLabel(_appointmentType, doctor: doctor)),
                       ('Consultation fee', noPublishedFee ? kAsPerHospital : '₹${serviceFee.toStringAsFixed(0)}'),
                       if (!noPublishedFee && discount > 0) ('MediSlash discount', '- ₹${discount.toStringAsFixed(0)}'),
+                      if (couponSaving > 0) ('Coupon ${_coupon!.title}', '- ₹${couponSaving.toStringAsFixed(0)}'),
+                      if (feeSaving > 0) ('Coupon ${_coupon!.title} off platform fee', '- ₹${feeSaving.toStringAsFixed(feeSaving % 1 == 0 ? 0 : 2)}'),
                       if (!isZoomFullFee) ('Pay at hospital', noPublishedFee ? kAsPerHospitalTariff : '₹${payableAtHospital.toStringAsFixed(0)}'),
-                      (isZoomFullFee ? 'MediSlash platform fee' : 'Platform fee', '₹${platformFee.toStringAsFixed(0)}'),
+                      (isZoomFullFee ? 'MediSlash platform fee' : 'Platform fee', '₹${platformFee.toStringAsFixed(platformFee % 1 == 0 ? 0 : 2)}'),
                     ],
                     totalLabel: isZoomFullFee ? 'Pay online now (full)' : 'Pay online now',
                     totalAmount: onlinePayable,

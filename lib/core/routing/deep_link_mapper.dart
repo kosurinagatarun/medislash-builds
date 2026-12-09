@@ -34,7 +34,7 @@ abstract final class DeepLinkMapper {
     'health-records': [0], 'my-doctor-questions': [0, 1], 'ask-a-specialist': [0, 1], 'second-opinion': [0],
     'ambulance-service': [0], 'home-care': [0, 1], 'contact-us': [0], 'faq': [0], 'about-us': [0],
     'privacy-policy': [0], 'terms-and-conditions': [0], 'payment-policy': [0], 'legal': [0],
-    'family-members': [0], 'family-member': [1], 'locations': [1],
+    'family-members': [0], 'family-member': [1], 'locations': [1], 'coupon': [1],
   };
 
   /// Null means the app has no screen for this page.

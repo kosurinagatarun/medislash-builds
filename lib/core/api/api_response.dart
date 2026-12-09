@@ -16,6 +16,7 @@ final class ApiResponse {
     this.orderNumber,
     this.collectionOtp,
     this.nearbyFallback,
+    this.raw,
   });
 
   final bool status;
@@ -35,6 +36,9 @@ final class ApiResponse {
 
   /// Set by `get_doctor` / `get_clinic` when a text search fell back to nearby results.
   final NearbyFallback? nearbyFallback;
+
+  /// The whole JSON body, for answers that carry extra fields such as `msg`.
+  final Map<String, dynamic>? raw;
 
   factory ApiResponse.fromJson(Map<String, dynamic> json) {
     final explicitStatus = json['status'];
@@ -63,7 +67,7 @@ final class ApiResponse {
     return ApiResponse(
       status: success,
       response: json['response'],
-      message: json['message']?.toString(),
+      message: (json['message'] ?? json['msg'])?.toString(),
       data: json['data'],
       token: json['token']?.toString(),
       isNewUser: json['is_new_user'] == true,
@@ -74,6 +78,7 @@ final class ApiResponse {
       orderNumber: json['order_number']?.toString(),
       collectionOtp: json['collection_otp']?.toString(),
       nearbyFallback: NearbyFallback.fromResponse(json),
+      raw: json,
     );
   }
 

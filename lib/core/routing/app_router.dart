@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import 'package:medislashapk/core/config/app_config.dart';
 import 'package:medislashapk/core/config/app_update.dart';
 import 'package:medislashapk/core/routing/route_paths.dart';
+import 'package:medislashapk/features/labs/data/lab_coupon.dart' show PendingLabCoupon;
 import 'package:medislashapk/features/account/presentation/account_parity_screens.dart';
 import 'package:medislashapk/features/account/presentation/account_screens.dart';
 import 'package:medislashapk/features/account/presentation/edit_profile_screen.dart';
@@ -208,6 +209,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.diagnosticCentre,
         builder: (_, state) => DiagnosticCentreDetailScreen(centreId: state.pathParameters['id']!, query: state.uri.queryParameters['q'] ?? ''),
+      ),
+      // A shared coupon link: keep the code, the next lab checkout applies it.
+      GoRoute(
+        path: '/coupon/:code',
+        redirect: (_, state) {
+          PendingLabCoupon.code = state.pathParameters['code'];
+          return RoutePaths.diagnostics;
+        },
       ),
       GoRoute(path: RoutePaths.diagnosticsCart, builder: (_, __) => const DiagnosticsCartScreen()),
       GoRoute(path: RoutePaths.diagnosticsCheckout, builder: (_, __) => const DiagnosticsCheckoutScreen()),

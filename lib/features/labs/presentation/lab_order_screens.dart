@@ -11,6 +11,11 @@ import 'package:medislashapk/core/auth/auth_providers.dart';
 import 'package:medislashapk/core/cart/cart_providers.dart';
 import 'package:medislashapk/core/config/app_config.dart';
 import 'package:medislashapk/core/config/platform_fee.dart';
+import 'package:medislashapk/core/payments/payment_modes.dart';
+import 'package:medislashapk/core/payments/payment_service.dart';
+import 'package:medislashapk/features/labs/data/lab_coupon.dart';
+import 'package:medislashapk/features/labs/presentation/lab_offers_sheet.dart';
+import 'package:medislashapk/shared/widgets/design/coupon_box.dart';
 import 'package:medislashapk/core/routing/route_paths.dart';
 import 'package:medislashapk/core/theme/app_icons.dart';
 import 'package:medislashapk/core/theme/app_theme.dart';
@@ -138,11 +143,36 @@ final class _DiagnosticsBookVisitScreenState
   String? _centreId;
   bool _loading = false;
 
+  /// Coupon the server accepted for this visit booking, and the offers list it came from.
+  LabCouponQuote? _coupon;
+  LabOffers? _offers;
+  bool _offersLoading = false;
+  bool _autoApplied = false;
+  String _offersFor = '';
+
   @override
   void initState() {
     super.initState();
     _orderId = widget.orderId;
     _centreId = widget.centreId;
+  }
+
+  /// Asks the server which coupons work for a visit at this lab (it answers "off" until visit coupons are switched on).
+  Future<void> _loadOffers(String centreId) async {
+    if (_offersLoading || centreId == _offersFor) return;
+    _offersLoading = true;
+    _offersFor = centreId;
+    final offers = await fetchLabOffers(ref, centreId: centreId, cart: const [], kind: 'visit');
+    if (!mounted) return;
+    setState(() {
+      _offers = offers;
+      _offersLoading = false;
+      if (_coupon != null) _coupon = offers.offers.where((o) => o.eligible && o.code == _coupon!.code).firstOrNull?.toQuote();
+      if (_coupon == null && !_autoApplied && offers.visitEnabled) {
+        _autoApplied = true;
+        _coupon = offers.best?.toQuote();
+      }
+    });
   }
 
   Future<void> _submit() async {
@@ -168,26 +198,37 @@ final class _DiagnosticsBookVisitScreenState
       return;
     }
     final platformFee = ref.read(diagnosticsPlatformFeeProvider);
+    final payable = _coupon?.payable ?? platformFee;
     setState(() => _loading = true);
     try {
-      final res = await ref
-          .read(apiClientProvider)
-          .post(
-            ApiEndpoints.diagnosticAppointments,
-            auth: true,
-            data: {
-              'diagnostic_centre_id': centreId,
-              'appointment_date': DateFormat('yyyy-MM-dd').format(_date),
-              'time_slot': _slot,
-              'appointment_type': 'Lab Visit',
-              'source': 'App',
-              'booking_payment_option': 'pay_platform_fee',
-              'total_amount': platformFee,
-              'payment_status': 'Unpaid',
-              if (_orderId != null && _orderId!.isNotEmpty)
-                'diagnostic_order_id': _orderId,
-            },
-          );
+      // The server accepts only exact source names, and the platform fee must be paid (or the lab must take pay-at-lab).
+      final modes = await ref.read(paymentModesProvider.future);
+      final online = modes.diagnosticsOnline || !modes.diagnosticsPayAtLab;
+      final base = <String, dynamic>{
+        'diagnostic_centre_id': centreId,
+        'appointment_date': DateFormat('yyyy-MM-dd').format(_date),
+        'time_slot': _slot,
+        'appointment_type': 'Lab Visit',
+        'user_id': user.id,
+        ...bookingChannel(),
+        if (_orderId != null && _orderId!.isNotEmpty) 'diagnostic_order_id': _orderId,
+      };
+      Map<String, dynamic> body;
+      if (online) {
+        final paid = {
+          ...base,
+          'booking_payment_option': 'pay_platform_fee',
+          'payment_status': 'Paid',
+          'payment_method': 'Online',
+          'total_amount': payable,
+          if (_coupon != null) 'coupon_code': _coupon!.code,
+        };
+        final payment = await ref.read(cashfreePaymentServiceProvider).pay(amountInr: payable, paymentType: 'DiagnosticAppointment', payload: paid);
+        body = {...paid, 'payment_transaction_id': payment.paymentTransactionId};
+      } else {
+        body = {...base, 'booking_payment_option': 'pay_at_lab'};
+      }
+      final res = await ref.read(apiClientProvider).post(ApiEndpoints.diagnosticAppointments, auth: true, data: body);
       if (!res.isSuccessful)
         throw ApiException(res.message ?? 'Could not book visit');
       final id = res.createdId ?? '0';
@@ -201,6 +242,69 @@ final class _DiagnosticsBookVisitScreenState
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  bool get _payAtLabOnly {
+    final modes = ref.read(paymentModesProvider).valueOrNull;
+    return modes != null && !modes.diagnosticsOnline && modes.diagnosticsPayAtLab;
+  }
+
+  String _payLabel() {
+    if (_payAtLabOnly) return 'Confirm lab visit';
+    final fee = ref.read(diagnosticsPlatformFeeProvider);
+    return 'Pay ${rupees(_coupon?.payable ?? fee)} and confirm';
+  }
+
+  /// Offers, coupon box, banner and the amount to pay, shown only when the server takes coupons on visit bookings.
+  List<Widget> _couponParts(String centreId) {
+    ref.watch(paymentModesProvider);
+    if (_payAtLabOnly) return const [];
+    final fee = ref.watch(diagnosticsPlatformFeeProvider);
+    final offers = _offers;
+    final payable = _coupon?.payable ?? fee;
+    return [
+      if (offers != null && offers.visitEnabled) ...[
+        const DsLabel('Coupon'),
+        if (_coupon != null) LabSavedBanner(coupon: _coupon!),
+        if (offers.offers.isNotEmpty)
+          DsGroup(children: [
+            DsRow(
+              icon: Icons.local_offer_outlined,
+              tone: DsTone.green,
+              title: 'Offers for you',
+              subtitle: offers.usable.isEmpty ? 'See what unlocks' : '${offers.usable.length} available · best saves ${rupees(offers.best?.discountTotal ?? 0)}',
+              onTap: () => showLabOffersSheet(
+                context,
+                offers: offers,
+                appliedCode: _coupon?.code,
+                onApply: (o) => setState(() {
+                  _coupon = o.toQuote();
+                  _autoApplied = true;
+                }),
+              ),
+            ),
+          ]),
+        const SizedBox(height: 10),
+        CouponBox<LabCouponQuote>(
+          appliedText: _coupon?.summary,
+          check: (code) => checkLabCoupon(ref, code: code, centreId: centreId, kind: 'visit'),
+          enabled: !_loading,
+          onChanged: (c) => setState(() {
+            _coupon = c;
+            _autoApplied = true;
+          }),
+        ),
+      ],
+      const DsLabel('Pay online'),
+      DsSummary(
+        [
+          ('Platform fee', rupees(fee)),
+          if (_coupon != null && _coupon!.discount > 0) ('Coupon ${_coupon!.code}', '- ${rupees(_coupon!.discount)}'),
+        ],
+        totalLabel: 'Pay now',
+        total: rupees(payable),
+      ),
+    ];
   }
 
   @override
@@ -225,6 +329,10 @@ final class _DiagnosticsBookVisitScreenState
     final today = DateTime.now();
     final dates = [for (var i = 0; i <= 60; i++) DateTime(today.year, today.month, today.day + i)];
     final hasCentre = centreId != null && centreId.isNotEmpty;
+    if (hasCentre) {
+      final id = centreId;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadOffers(id));
+    }
     final slots = hasCentre ? ref.watch(suggestedSlotsProvider(SuggestedSlotsQuery(centreId: centreId, dateYmd: dateYmd))) : null;
 
     if (orders.isLoading || orders.hasError || (!hasCentre && items.isEmpty && cart.isEmpty)) {
@@ -247,7 +355,7 @@ final class _DiagnosticsBookVisitScreenState
 
     return DsScreen(
       title: 'Collection time',
-      bottom: DsButton('Confirm lab visit', loading: _loading, onPressed: _submit),
+      bottom: DsButton(_payLabel(), loading: _loading, onPressed: _submit),
       children: [
         if (items.isNotEmpty) ...[
           const DsLabel('Order (optional)', top: 4),
@@ -273,6 +381,7 @@ final class _DiagnosticsBookVisitScreenState
                 ? Text('No slots left for this day. Pick another date.', style: TextStyle(color: AppColors.textMuted, fontSize: 13))
                 : DaySlots(slots: r.available, selected: _slot, onSelected: (v) => setState(() => _slot = v)),
           ),
+        if (hasCentre) ..._couponParts(centreId),
         const DsLabel('On the day'),
         const DsChecklist(['Keep your phone reachable', 'Show the collection code at the lab', "Follow the lab's instructions before the sample"]),
       ],
