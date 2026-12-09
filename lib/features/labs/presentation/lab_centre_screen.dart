@@ -36,20 +36,17 @@ final class DiagnosticCentreDetailScreen extends ConsumerStatefulWidget {
 final class _DiagnosticCentreDetailScreenState extends ConsumerState<DiagnosticCentreDetailScreen> {
   int _tab = 0; // 0 tests, 1 packages
   final _search = TextEditingController();
-  late String _debouncedSearch = widget.query.trim();
+  String _debouncedSearch = '';
   String _category = '';
   String _sort = 'name_asc';
   int _page = 1;
   bool _expanded = false;
   bool _debounceScheduled = false;
 
-  /// The search that brought the user here was a lab name, not a test: show every test instead.
-  bool _queryDropped = false;
 
   @override
   void initState() {
     super.initState();
-    _search.text = widget.query.trim();
     _search.addListener(_onSearchChanged);
   }
 
@@ -86,6 +83,21 @@ final class _DiagnosticCentreDetailScreenState extends ConsumerState<DiagnosticC
       _search.clear();
       _debouncedSearch = '';
     });
+  }
+
+  /// What the patient searched for, pinned above the rest of this lab's list ("Best match for “hba1c”").
+  List<Widget> _bestMatch(Map<String, dynamic> centre, List<CartItem> cart) {
+    final q = widget.query.trim();
+    if (q.length < 2) return const [];
+    final tests = ref.watch(centreTestsProvider(CentreTestsQuery(centreId: widget.centreId, search: q))).valueOrNull?.items ?? const <Map<String, dynamic>>[];
+    final packages = ref.watch(centrePackagesProvider(CentrePackagesQuery(centreId: widget.centreId, search: q))).valueOrNull?.items ?? const <Map<String, dynamic>>[];
+    if (tests.isEmpty && packages.isEmpty) return const [];
+    return [
+      DsLabel('Best match for “$q”', top: 0),
+      for (final (i, t) in tests.take(4).indexed) _testRow(t, i, centre, cart),
+      for (final (i, p) in packages.take(3).indexed) _packageRow(p, i, centre, cart),
+      const SizedBox(height: 12),
+    ];
   }
 
   /// Prefer numeric centre id (website parity); fall back to route segment.
@@ -241,17 +253,6 @@ final class _DiagnosticCentreDetailScreenState extends ConsumerState<DiagnosticC
           ErrorStateView(message: '$e', onRetry: () => _tab == 0 ? ref.invalidate(centreTestsProvider(testsQuery)) : ref.invalidate(centrePackagesProvider(packagesQuery))),
         ],
         data: (page) {
-          if (page.items.isEmpty && !_queryDropped && widget.query.trim().isNotEmpty && _debouncedSearch == widget.query.trim()) {
-            _queryDropped = true;
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted) return;
-              _search.clear();
-              setState(() {
-                _debouncedSearch = '';
-                _page = 1;
-              });
-            });
-          }
           if (page.items.isEmpty) {
             return [
               Padding(
@@ -316,6 +317,7 @@ final class _DiagnosticCentreDetailScreenState extends ConsumerState<DiagnosticC
           overlapBox(Padding(
             padding: const EdgeInsets.fromLTRB(AppSpacing.screen, 0, AppSpacing.screen, 28),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        ..._bestMatch(centre, cart),
         CartFromOtherLab(centreId: _resolvedCentreId(centre), labName: entityTitle(centre)),
         SearchBox(
           controller: _search,

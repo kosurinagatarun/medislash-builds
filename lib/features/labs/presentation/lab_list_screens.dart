@@ -216,7 +216,7 @@ final class _DiagnosticCentresScreenState extends ConsumerState<DiagnosticCentre
         // The keyboard's Search key opens the tests for this word when no lab carries that name.
         onSubmitted: (v) {
           final q = v.trim();
-          if (q.length >= 2 && rows.isEmpty) context.push('${RoutePaths.labTests}?q=${Uri.encodeQueryComponent(q)}');
+          if (q.length >= 2 && rows.isEmpty) context.push('${RoutePaths.labSearch}?q=${Uri.encodeQueryComponent(q)}');
         },
         buttonIcon: Icons.tune_rounded,
         buttonLabel: 'Filter labs',
@@ -233,7 +233,7 @@ final class _DiagnosticCentresScreenState extends ConsumerState<DiagnosticCentre
         selected: _packages ? 'Packages' : 'All',
         onTap: (l) {
           if (l == 'Blood' || l == 'Diabetes') {
-            context.push('${RoutePaths.labTests}?q=${l.toLowerCase()}');
+            context.push('${RoutePaths.labSearch}?q=${l.toLowerCase()}');
           } else {
             setState(() => _packages = l == 'Packages');
           }
@@ -243,7 +243,7 @@ final class _DiagnosticCentresScreenState extends ConsumerState<DiagnosticCentre
       // Right under the box, not after the lab list, so a test search is always one tap away.
       if (query.isNotEmpty) ...[
         DsGroup(children: [
-          DsRow(icon: Icons.science_outlined, title: 'Search tests for "$query"', onTap: () => context.push('${RoutePaths.labTests}?q=${Uri.encodeQueryComponent(query)}')),
+          DsRow(icon: Icons.science_outlined, title: 'Find labs offering "$query"', subtitle: 'Price, distance and Add, nearest first', onTap: () => context.push('${RoutePaths.labSearch}?q=${Uri.encodeQueryComponent(query)}')),
         ]),
         const SizedBox(height: 10),
       ],

@@ -197,7 +197,7 @@ final class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   /// '?q=word' for the search on screen, empty when there is none.
   String _carryQuery() {
-    final q = _committedQuery.trim();
+    final q = _committedQuery.trim().isNotEmpty ? _committedQuery.trim() : (_departmentFilterTitle ?? '').trim();
     return q.length >= 2 ? '?q=${Uri.encodeQueryComponent(q)}' : '';
   }
 
@@ -215,6 +215,12 @@ final class _SearchScreenState extends ConsumerState<SearchScreen> {
       final q = item['query']?.toString().trim().isNotEmpty == true
           ? item['query'].toString().trim()
           : _suggestionTitle(item);
+      // A test or package: show the labs that offer it, not a list of doctors.
+      if (type == 'test' || type == 'package') {
+        _remember(q);
+        context.push('${RoutePaths.labSearch}?q=${Uri.encodeQueryComponent(q)}');
+        return;
+      }
       _commitFreeText(q);
       return;
     }
@@ -458,6 +464,7 @@ final class _SearchScreenState extends ConsumerState<SearchScreen> {
                         clinicsLoading: ref.watch(clinicsProvider).isLoading,
                         labsLoading: ref.watch(diagnosticCentresProvider).isLoading,
                         showHospitalsLabs: _committedQuery.trim().length >= 2,
+                        query: _committedQuery.trim().isNotEmpty ? _committedQuery.trim() : (_departmentFilterTitle ?? ''),
                         departmentTitle: _departmentFilterTitle,
                         onClearDepartment: () => setState(() {
                           _departmentFilterId = null;
@@ -525,6 +532,7 @@ final class _ResultsBody extends StatefulWidget {
     required this.onOpenClinic,
     required this.onOpenLab,
     required this.onRefresh,
+    this.query = '',
     required this.onClearDepartment,
     required this.sortKey,
     required this.onSort,
@@ -557,6 +565,9 @@ final class _ResultsBody extends StatefulWidget {
   final ValueChanged<Map<String, dynamic>> onOpenLab;
   final Future<void> Function() onRefresh;
 
+  /// What was searched (or the department picked): hospitals with doctors for it are listed first.
+  final String query;
+
   @override
   State<_ResultsBody> createState() => _ResultsBodyState();
 }
@@ -565,6 +576,7 @@ final class _ResultsBodyState extends State<_ResultsBody> {
   bool _allDoctors = false;
   bool _allClinics = false;
   bool _allLabs = false;
+  bool _allHospitalsFor = false;
 
   Widget _more(int total, String kind, VoidCallback show) => Align(
         alignment: Alignment.centerLeft,
@@ -601,6 +613,26 @@ final class _ResultsBodyState extends State<_ResultsBody> {
               child: InputChip(label: Text(w.departmentTitle!), onDeleted: w.onClearDepartment),
             ),
           if (doctorNotice.isNotEmpty) SearchNotice(doctorNotice),
+          ...() {
+            final label = w.query.trim().isNotEmpty ? w.query.trim() : (w.departmentTitle ?? '');
+            final hospitals = label.length >= 2 && w.doctors.length >= 2 ? hospitalGroupsForDoctors(w.doctors) : const <HospitalGroup>[];
+            if (hospitals.isEmpty) return const <Widget>[];
+            final cap = _allHospitalsFor ? 12 : 3;
+            return [
+              DsLabel('Hospitals for “$label”', top: 6),
+              DsGroup(children: [
+                for (final (i, h) in hospitals.take(cap).indexed)
+                  SearchPlaceRow.custom(
+                    title: '${h.clinic['title']}',
+                    subtitle: ['${h.doctors} doctor${h.doctors == 1 ? '' : 's'}', if (h.fromFee != null) 'from ₹${h.fromFee!.round()}', h.place].where((e) => e.isNotEmpty).join(' · '),
+                    green: i.isOdd,
+                    onTap: () => w.onOpenClinic(h.clinic),
+                  ),
+              ]),
+              if (hospitals.length > cap && !_allHospitalsFor) _more(hospitals.length, 'hospitals', () => setState(() => _allHospitalsFor = true)),
+              const SizedBox(height: 4),
+            ];
+          }(),
           if (w.doctors.length > 1)
             SearchSortLine(count: w.doctors.length, sortKey: w.sortKey, onSort: w.onSort),
           if (searching) _progress,

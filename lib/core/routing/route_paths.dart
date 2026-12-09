@@ -36,6 +36,7 @@ abstract final class RoutePaths {
   static const diagnosticAppointmentDetail = '/diagnostics/appointments/:id';
   static const diagnosticInvoice = '/diagnostics/invoice/:id';
   static const labTests = '/lab-tests';
+  static const labSearch = '/lab-search';
   static const labTestDetail = '/lab-test/:id';
   static const profile = '/profile';
   static const appearance = '/appearance';

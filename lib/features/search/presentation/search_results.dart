@@ -24,6 +24,37 @@ String _shortArea(Map<String, dynamic> row) {
   return row['city_title']?.toString() ?? '';
 }
 
+/// The neighbourhood of a result row (area, or the address part before the city).
+String searchResultArea(Map<String, dynamic> row) => _shortArea(row);
+
+/// One hospital that has doctors for a search.
+typedef HospitalGroup = ({Map<String, dynamic> clinic, int doctors, double? fromFee, String place});
+
+/// Hospitals that have doctors for this search, most doctors first: "Apollo · 6 doctors · from ₹500".
+List<HospitalGroup> hospitalGroupsForDoctors(List<Map<String, dynamic>> doctors) {
+  final groups = <String, List<Map<String, dynamic>>>{};
+  for (final d in doctors) {
+    final id = '${d['clinic_id'] ?? ''}'.trim();
+    if (id.isEmpty || id == 'null') continue;
+    groups.putIfAbsent(id, () => []).add(d);
+  }
+  final out = <HospitalGroup>[];
+  for (final e in groups.entries) {
+    final first = e.value.first;
+    final title = doctorClinicTitle(first) ?? '';
+    if (title.isEmpty) continue;
+    final fees = [for (final d in e.value) doctorDiscountedOpdFee(d)].where((f) => f > 0);
+    out.add((
+      clinic: {'id': e.key, 'clinic_id': e.key, 'title': title, 'display_title': title},
+      doctors: e.value.length,
+      fromFee: fees.isEmpty ? null : fees.reduce((a, b) => a < b ? a : b),
+      place: _shortArea(first),
+    ));
+  }
+  out.sort((a, b) => b.doctors.compareTo(a.doctors));
+  return out;
+}
+
 final class SearchChips extends StatelessWidget {
   const SearchChips({super.key, required this.labels, required this.onTap});
 
@@ -184,6 +215,9 @@ final class SearchPlaceRow extends StatelessWidget {
       onTap: onTap,
     );
   }
+
+  factory SearchPlaceRow.custom({required String title, required String subtitle, required VoidCallback onTap, bool green = false}) =>
+      SearchPlaceRow._(icon: Icons.local_hospital_outlined, title: title, subtitle: subtitle, green: green, onTap: onTap);
 
   factory SearchPlaceRow.lab(Map<String, dynamic> c, {required VoidCallback onTap, bool green = false}) {
     final organisation = labOrganisationName(c);

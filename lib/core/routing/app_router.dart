@@ -32,6 +32,7 @@ import 'package:medislashapk/features/help/presentation/help_screen.dart';
 import 'package:medislashapk/features/home/presentation/city_screens.dart';
 import 'package:medislashapk/features/home/presentation/home_screen.dart';
 import 'package:medislashapk/features/labs/presentation/labs_screens.dart';
+import 'package:medislashapk/features/labs/presentation/lab_search_screen.dart';
 import 'package:medislashapk/features/notifications/presentation/notifications_screen.dart';
 import 'package:medislashapk/features/search/presentation/search_screen.dart';
 import 'package:medislashapk/features/services/presentation/ambulance_screen.dart';
@@ -188,7 +189,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: RoutePaths.appointmentDetail,
         builder: (_, state) => AppointmentDetailScreen(appointmentId: state.pathParameters['id']!),
       ),
-      GoRoute(path: RoutePaths.labTests, builder: (_, state) => LabTestsScreen(initialQuery: state.uri.queryParameters['q'])),
+      GoRoute(path: RoutePaths.labSearch, builder: (_, state) => LabSearchScreen(query: state.uri.queryParameters['q'] ?? '')),
+      GoRoute(
+        path: RoutePaths.labTests,
+        // A search word opens the "labs that offer it" results; no word keeps the browse page.
+        builder: (_, state) {
+          final q = (state.uri.queryParameters['q'] ?? '').trim();
+          return q.length >= 2 ? LabSearchScreen(query: q) : LabTestsScreen(initialQuery: q);
+        },
+      ),
       GoRoute(
         path: RoutePaths.labTestDetail,
         builder: (_, state) => LabTestDetailScreen(testId: state.pathParameters['id']!, centreId: state.uri.queryParameters['centre']),

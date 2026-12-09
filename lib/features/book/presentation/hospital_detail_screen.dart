@@ -354,7 +354,7 @@ final class _HospitalDetailScreenState extends ConsumerState<HospitalDetailScree
                     ]),
                     if (tiers.isNotEmpty) ...[const SizedBox(height: 12), SavingsHighlight(tiers: tiers)],
                     if (hits.isNotEmpty) ...[
-                      PartTitle('Matches "${widget.query.trim()}"', action: hits.length > 8 ? 'All ${hits.length}' : null, onAction: () => _openDoctors(context, widget.hospitalId, null, widget.query), top: 14),
+                      PartTitle('Best in “${widget.query.trim()}”', action: hits.length > 8 ? 'All ${hits.length}' : null, onAction: () => _openDoctors(context, widget.hospitalId, null, widget.query), top: 14),
                       _DoctorRail(doctors: hits.take(8).toList()),
                     ],
                     if (departments.isNotEmpty) ...[

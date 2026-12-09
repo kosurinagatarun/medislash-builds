@@ -278,7 +278,22 @@ final class _LabTestsScreenState extends ConsumerState<LabTestsScreen> {
       },
       children: [
         if (at != null) CartFromOtherLab(centreId: _centreIdOf(at), labName: entityTitle(at.centre)),
-        SearchBox(controller: _search, hint: total > 0 ? 'Search ${_count(total)} tests' : 'Search tests', flat: true, slim: true, onChanged: _typed),
+        SearchBox(controller: _search, hint: total > 0 ? 'Search ${_count(total)} tests' : 'Search tests', flat: true, slim: true, onChanged: _typed, onSubmitted: (v) {
+          final w = v.trim();
+          if (w.length >= 2) context.push('${RoutePaths.labSearch}?q=${Uri.encodeQueryComponent(w)}');
+        }),
+        if (_term.trim().length >= 2) ...[
+          const SizedBox(height: 10),
+          DsGroup(children: [
+            DsRow(
+              icon: Icons.place_outlined,
+              tone: DsTone.green,
+              title: 'Find labs offering "${_term.trim()}"',
+              subtitle: 'Compare price and distance across labs',
+              onTap: () => context.push('${RoutePaths.labSearch}?q=${Uri.encodeQueryComponent(_term.trim())}'),
+            ),
+          ]),
+        ],
         if (at != null) Padding(padding: const EdgeInsets.fromLTRB(4, 8, 0, 0), child: Text('Prices at ${entityTitle(at.centre)}', style: TextStyle(color: AppColors.textMuted, fontSize: 12.5))),
         const SizedBox(height: 12),
         ChipStrip(labels: _chips.keys.toList(), selected: _need.isEmpty && (_chip != 'All' || _term.isEmpty) ? _chip : '', onTap: (l) => _pick(l, '', _chips[l]!)),
