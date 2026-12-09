@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -37,14 +39,25 @@ final class _LabSearchScreenState extends ConsumerState<LabSearchScreen> {
   late String _q = widget.query.trim();
   String _kind = 'All';
   String _sort = 'nearest';
+  Timer? _debounce;
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _controller.dispose();
     super.dispose();
   }
 
+  /// Results follow the typing, a moment after the last key; the keyboard's Search key shows them at once.
+  void _typed(String v) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 450), () {
+      if (mounted) setState(() => _q = v.trim());
+    });
+  }
+
   void _submit(String v) {
+    _debounce?.cancel();
     FocusScope.of(context).unfocus();
     setState(() => _q = v.trim());
   }
@@ -64,7 +77,7 @@ final class _LabSearchScreenState extends ConsumerState<LabSearchScreen> {
       onBack: () => context.canPop() ? context.pop() : context.go(RoutePaths.diagnostics),
       bottom: const LabCartBar(),
       children: [
-        SearchBox(controller: _controller, hint: 'Test, package or health check', onSubmitted: _submit, flat: true),
+        SearchBox(controller: _controller, hint: 'Test, package or health check', onChanged: _typed, onSubmitted: _submit, flat: true),
         const SizedBox(height: 12),
         ChipStrip(labels: _kinds, selected: _kind, onTap: (l) => setState(() => _kind = l)),
         const SizedBox(height: 8),
@@ -84,7 +97,7 @@ final class _LabSearchScreenState extends ConsumerState<LabSearchScreen> {
               style: TextStyle(color: AppColors.textMuted, fontSize: 12.5, fontWeight: FontWeight.w600),
             ),
           ),
-          for (final h in shown) _LabHitCard(hit: h, query: _q),
+          for (final h in shown) LabHitCard(hit: h, query: _q),
         ],
         const SizedBox(height: 70),
       ],
@@ -92,8 +105,8 @@ final class _LabSearchScreenState extends ConsumerState<LabSearchScreen> {
   }
 }
 
-final class _LabHitCard extends ConsumerWidget {
-  const _LabHitCard({required this.hit, required this.query});
+final class LabHitCard extends ConsumerWidget {
+  const LabHitCard({super.key, required this.hit, required this.query});
 
   final LabSearchHit hit;
   final String query;
@@ -202,3 +215,39 @@ final class _MatchRow extends ConsumerWidget {
 
 /// Key used for the centre's cart id when the row has no numeric id.
 String diagnosticCentreKey(Map<String, dynamic> c) => '${c['diagnostic_centre_id'] ?? c['slug'] ?? ''}';
+
+
+/// Labs that offer what is being typed, shown under the search box as the patient types (the top few, nearest first).
+final class LiveLabResults extends ConsumerWidget {
+  const LiveLabResults({super.key, required this.query, this.max = 5});
+
+  final String query;
+  final int max;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final q = query.trim();
+    if (q.length < 2) return const SizedBox.shrink();
+    final async = ref.watch(labSearchProvider(q));
+    final hits = sortLabHits(async.valueOrNull ?? const <LabSearchHit>[], 'nearest');
+    if (async.isLoading && hits.isEmpty) return const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: ListShimmerLoader(itemCount: 2, shrinkWrap: true));
+    if (hits.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Text('No lab offers "$q" yet. Check the spelling or try a shorter name.', style: TextStyle(color: AppColors.textMuted, fontSize: 13)),
+      );
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(
+        padding: const EdgeInsets.only(left: 2, bottom: 10),
+        child: Text('${hits.length} lab${hits.length == 1 ? '' : 's'} offer "$q"', style: TextStyle(color: AppColors.textMuted, fontSize: 12.5, fontWeight: FontWeight.w600)),
+      ),
+      for (final h in hits.take(max)) LabHitCard(hit: h, query: q),
+      if (hits.length > max)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(onPressed: () => context.push('${RoutePaths.labSearch}?q=${Uri.encodeQueryComponent(q)}'), child: Text('See all ${hits.length} labs')),
+        ),
+    ]);
+  }
+}

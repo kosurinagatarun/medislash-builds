@@ -263,9 +263,9 @@ final class HospitalPhotoCard extends StatelessWidget {
             ClipRRect(
               borderRadius: BorderRadius.circular(17),
               child: Container(
-                color: logo ? Colors.white : null,
-                padding: EdgeInsets.all(logo ? 22 : 0),
-                child: NetworkMediaImage(url: imageUrl ?? entityImageUrl(hospital), fit: logo ? BoxFit.contain : BoxFit.cover, placeholderIcon: Icons.apartment_outlined, backgroundColor: logo ? Colors.white : AppColors.primaryTint, memCacheWidth: 900),
+                // Photos and logos both fill the card edge to edge, like the in-house cards.
+                color: logo ? AppColors.primaryTint : null,
+                child: NetworkMediaImage(url: imageUrl ?? entityImageUrl(hospital), fit: BoxFit.cover, placeholderIcon: Icons.apartment_outlined, backgroundColor: logo ? Colors.white : AppColors.primaryTint, memCacheWidth: 900),
               ),
             ),
             if (hospitalNabh(hospital)) const Positioned(left: 10, top: 10, child: PhotoPill(text: 'NABH accredited', dark: true)),

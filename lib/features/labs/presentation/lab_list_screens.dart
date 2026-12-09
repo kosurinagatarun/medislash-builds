@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +10,7 @@ import 'package:medislashapk/core/routing/route_paths.dart';
 import 'package:medislashapk/core/theme/app_icons.dart';
 import 'package:medislashapk/core/theme/app_theme.dart';
 import 'package:medislashapk/features/labs/data/lab_catalog_logic.dart';
+import 'package:medislashapk/features/labs/presentation/lab_search_screen.dart' show LiveLabResults;
 import 'package:medislashapk/features/labs/presentation/lab_tests_screens.dart';
 import 'package:medislashapk/features/labs/presentation/lab_widgets.dart';
 import 'package:medislashapk/features/labs/presentation/labs_screens.dart';
@@ -159,10 +162,23 @@ final class _DiagnosticCentresScreenState extends ConsumerState<DiagnosticCentre
   var _filters = const LabFilters();
   var _packages = false;
 
+  /// What the labs-offering results use: the typed word, a moment after the last key.
+  var _live = '';
+  Timer? _debounce;
+
   @override
   void dispose() {
+    _debounce?.cancel();
     _search.dispose();
     super.dispose();
+  }
+
+  void _typed(String v) {
+    setState(() {});
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 450), () {
+      if (mounted) setState(() => _live = v.trim());
+    });
   }
 
   void _refresh() {
@@ -212,11 +228,12 @@ final class _DiagnosticCentresScreenState extends ConsumerState<DiagnosticCentre
       SearchBox(
         controller: _search,
         hint: 'Test or lab name',
-        onChanged: (_) => setState(() {}),
-        // The keyboard's Search key opens the tests for this word when no lab carries that name.
+        onChanged: _typed,
+        // The keyboard's Search key shows the labs for this word at once.
         onSubmitted: (v) {
-          final q = v.trim();
-          if (q.length >= 2 && rows.isEmpty) context.push('${RoutePaths.labSearch}?q=${Uri.encodeQueryComponent(q)}');
+          _debounce?.cancel();
+          setState(() => _live = v.trim());
+          FocusScope.of(context).unfocus();
         },
         buttonIcon: Icons.tune_rounded,
         buttonLabel: 'Filter labs',
@@ -241,10 +258,9 @@ final class _DiagnosticCentresScreenState extends ConsumerState<DiagnosticCentre
       ),
       const SizedBox(height: 10),
       // Right under the box, not after the lab list, so a test search is always one tap away.
-      if (query.isNotEmpty) ...[
-        DsGroup(children: [
-          DsRow(icon: Icons.science_outlined, title: 'Find labs offering "$query"', subtitle: 'Price, distance and Add, nearest first', onTap: () => context.push('${RoutePaths.labSearch}?q=${Uri.encodeQueryComponent(query)}')),
-        ]),
+      // Labs that offer what is being typed, live: price, distance and Add, like a food-delivery search.
+      if (_live.length >= 2) ...[
+        LiveLabResults(query: _live),
         const SizedBox(height: 10),
       ],
     ];
@@ -265,7 +281,7 @@ final class _DiagnosticCentresScreenState extends ConsumerState<DiagnosticCentre
         ErrorStateView(message: '${centresAsync.error}', onRetry: _refresh)
       else if (centres.isEmpty)
         const EmptyStateView(title: 'No diagnostic labs found', subtitle: 'Try another city or pull to refresh.')
-      else if (rows.isEmpty)
+      else if (rows.isEmpty && _live.length < 2)
         const EmptyStateView(title: 'No matches', subtitle: 'Try different filters or search.'),
     ];
 

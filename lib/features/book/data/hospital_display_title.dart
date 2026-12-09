@@ -153,6 +153,13 @@ String hospitalListingImageUrl({
   List<Map<String, dynamic>> centres = const [],
 }) {
   if (isNetworkMulti) {
+    // A real photo of one of the branches fills the card; the brand logo is only the fallback.
+    final photo = entityImageUrl(hero);
+    if (photo.isNotEmpty) return photo;
+    for (final c in centres) {
+      final u = entityImageUrl(c);
+      if (u.isNotEmpty) return u;
+    }
     final fromHero = organisationLogoUrl(hero);
     if (fromHero.isNotEmpty) return fromHero;
     for (final c in centres) {

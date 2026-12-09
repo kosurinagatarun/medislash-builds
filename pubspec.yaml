@@ -5,7 +5,7 @@ publish_to: "none"
 # Version format: MAJOR.MINOR.PATCH+BUILD
 # - 2.0.21 → versionName (Play Store / in-app)
 # - +7     → versionCode (must increase each Play upload)
-version: 2.1.0+11
+version: 2.1.1+15
 
 environment:
   sdk: ^3.10.1
