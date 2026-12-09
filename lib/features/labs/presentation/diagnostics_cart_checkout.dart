@@ -189,7 +189,7 @@ final class _DiagnosticsCartScreenState extends ConsumerState<DiagnosticsCartScr
     final total = ref.watch(diagnosticsCartTotalProvider);
     final fee = ref.watch(diagnosticsPlatformFeeProvider);
     final centreId = diagnosticsCartCentreId(cart);
-    final labName = cart.isEmpty ? '' : (cart.first.extra['labName'] ?? cart.first.extra['centre_name'] ?? 'Selected lab').toString();
+    final labName = cart.isEmpty ? '' : (diagnosticsCartLabName(cart).isEmpty ? 'Selected lab' : diagnosticsCartLabName(cart));
     final centre = centreId.isEmpty ? null : ref.watch(diagnosticCentreDetailProvider(centreId)).valueOrNull;
     final address = '${centre?['address'] ?? ''}'.replaceAll(RegExp(r'\s*\n\s*'), ' ').trim();
     final homeOk = centre != null && labHomeCollection(centre);
@@ -238,7 +238,28 @@ final class _DiagnosticsCartScreenState extends ConsumerState<DiagnosticsCartScr
         const DsLabel('Selected lab'),
         DsGroup(children: [DsRow(icon: AppIcons.hospital, title: labName, subtitle: address.isEmpty ? 'View centre' : address, onTap: openLab)]),
         const SizedBox(height: 10),
-        DsGroup(children: [DsRow(icon: Icons.add_rounded, title: 'Add more tests', subtitle: 'From the same centre', onTap: openLab)]),
+        DsGroup(children: [
+          DsRow(icon: Icons.add_rounded, title: 'Add more tests', subtitle: 'From $labName', onTap: openLab),
+          DsRow(
+            icon: Icons.delete_outline_rounded,
+            title: 'Clear cart',
+            subtitle: 'Start again with another lab',
+            onTap: () async {
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Clear cart?'),
+                  content: Text('Remove everything from $labName?'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('No')),
+                    FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Yes, clear')),
+                  ],
+                ),
+              );
+              if (ok == true) await ref.read(diagnosticsCartProvider.notifier).clear();
+            },
+          ),
+        ]),
         const DsLabel('Good to know'),
         const DsChecklist([
           'One visit covers all tests in this cart',

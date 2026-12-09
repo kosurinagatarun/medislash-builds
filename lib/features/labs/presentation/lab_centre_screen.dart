@@ -23,8 +23,11 @@ const _collapsed = 3;
 
 /// One lab centre: tests and packages, where it is and how to give the sample.
 final class DiagnosticCentreDetailScreen extends ConsumerStatefulWidget {
-  const DiagnosticCentreDetailScreen({super.key, required this.centreId});
+  const DiagnosticCentreDetailScreen({super.key, required this.centreId, this.query = ''});
   final String centreId;
+
+  /// The search that led here: the test list opens already filtered to it.
+  final String query;
 
   @override
   ConsumerState<DiagnosticCentreDetailScreen> createState() => _DiagnosticCentreDetailScreenState();
@@ -33,16 +36,20 @@ final class DiagnosticCentreDetailScreen extends ConsumerStatefulWidget {
 final class _DiagnosticCentreDetailScreenState extends ConsumerState<DiagnosticCentreDetailScreen> {
   int _tab = 0; // 0 tests, 1 packages
   final _search = TextEditingController();
-  String _debouncedSearch = '';
+  late String _debouncedSearch = widget.query.trim();
   String _category = '';
   String _sort = 'name_asc';
   int _page = 1;
   bool _expanded = false;
   bool _debounceScheduled = false;
 
+  /// The search that brought the user here was a lab name, not a test: show every test instead.
+  bool _queryDropped = false;
+
   @override
   void initState() {
     super.initState();
+    _search.text = widget.query.trim();
     _search.addListener(_onSearchChanged);
   }
 
@@ -234,6 +241,17 @@ final class _DiagnosticCentreDetailScreenState extends ConsumerState<DiagnosticC
           ErrorStateView(message: '$e', onRetry: () => _tab == 0 ? ref.invalidate(centreTestsProvider(testsQuery)) : ref.invalidate(centrePackagesProvider(packagesQuery))),
         ],
         data: (page) {
+          if (page.items.isEmpty && !_queryDropped && widget.query.trim().isNotEmpty && _debouncedSearch == widget.query.trim()) {
+            _queryDropped = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              _search.clear();
+              setState(() {
+                _debouncedSearch = '';
+                _page = 1;
+              });
+            });
+          }
           if (page.items.isEmpty) {
             return [
               Padding(
@@ -298,6 +316,7 @@ final class _DiagnosticCentreDetailScreenState extends ConsumerState<DiagnosticC
           overlapBox(Padding(
             padding: const EdgeInsets.fromLTRB(AppSpacing.screen, 0, AppSpacing.screen, 28),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        CartFromOtherLab(centreId: _resolvedCentreId(centre), labName: entityTitle(centre)),
         SearchBox(
           controller: _search,
           hint: _tab == 0 ? 'Search tests' : 'Search packages',

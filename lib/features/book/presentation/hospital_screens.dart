@@ -11,6 +11,7 @@ import 'package:medislashapk/core/api/api_endpoints.dart';
 import 'package:medislashapk/core/api/nearby_fallback.dart';
 import 'package:medislashapk/core/config/app_config.dart';
 import 'package:medislashapk/core/location/selected_city_provider.dart';
+import 'package:medislashapk/core/location/user_position.dart';
 import 'package:medislashapk/core/routing/route_paths.dart';
 import 'package:medislashapk/core/theme/app_icons.dart';
 import 'package:medislashapk/core/theme/app_theme.dart';
@@ -184,7 +185,7 @@ final class _HospitalsScreenState extends ConsumerState<HospitalsScreen> {
                 imageUrl: row.imageUrl,
                 logo: organisationLogoUrl(row.hero).isNotEmpty,
                 distance: away,
-                onTap: () => context.push(row.route),
+                onTap: () => context.push(_query.trim().length >= 2 ? '${row.route}?q=${Uri.encodeQueryComponent(_query.trim())}' : row.route),
               )
             : HospitalPhotoCard(hospital: row.hero, distance: away, onTap: () => _open(row.hero)),
       );
@@ -224,11 +225,12 @@ final class _HospitalsScreenState extends ConsumerState<HospitalsScreen> {
     );
   }
 
-  void _open(Map<String, dynamic> h) => openHospital(context, h);
+  void _open(Map<String, dynamic> h) => openHospital(context, h, q: _query);
 }
 
-void openHospital(BuildContext context, Map<String, dynamic> h) =>
-    context.push('/hospital/${Uri.encodeComponent(hospitalBranchDisplayTitle(h))}/${clinicRouteSegment(h)}');
+/// [q] is the search that led here; the hospital page shows what matches it first.
+void openHospital(BuildContext context, Map<String, dynamic> h, {String q = ''}) =>
+    context.push('/hospital/${Uri.encodeComponent(hospitalBranchDisplayTitle(h))}/${clinicRouteSegment(h)}${q.trim().isEmpty ? '' : '?q=${Uri.encodeQueryComponent(q.trim())}'}');
 
 /// List card: photo, OPD saving, name, area and the other savings.
 final class HospitalPhotoCard extends StatelessWidget {
@@ -382,8 +384,11 @@ final hospitalOrgAllProvider = FutureProvider.family<List<Map<String, dynamic>>,
 
 /// Branch grid of one hospital organisation.
 final class HospitalOrgScreen extends ConsumerStatefulWidget {
-  const HospitalOrgScreen({super.key, required this.slug});
+  const HospitalOrgScreen({super.key, required this.slug, this.query = ''});
   final String slug;
+
+  /// The search that led here, passed on to the branch that is opened.
+  final String query;
 
   @override
   ConsumerState<HospitalOrgScreen> createState() => _HospitalOrgScreenState();
@@ -439,7 +444,9 @@ final class _HospitalOrgScreenState extends ConsumerState<HospitalOrgScreen> {
     }
     final picked = cities.containsKey(_cityFilter) || _cityFilter == '' ? _cityFilter! : (cities.containsKey('${city.id}') ? '${city.id}' : '');
     final q = _query.trim().toLowerCase();
-    final shown = [for (final c in all) if ((picked.isEmpty || '${c['city_id']}' == picked) && _matchesQuery(c, q)) c];
+    final pos = ref.watch(userPositionProvider).valueOrNull;
+    // Nearest branch first once the phone's position is known.
+    final shown = nearestFirst([for (final c in all) if ((picked.isEmpty || '${c['city_id']}' == picked) && _matchesQuery(c, q)) c], pos);
     // The figures follow the city chip, so they match the branches listed.
     final savings = [for (final c in all) if (picked.isEmpty || '${c['city_id']}' == picked) hospitalSavings(c)];
     final figures = <List<double>>[
@@ -509,7 +516,7 @@ final class _HospitalOrgScreenState extends ConsumerState<HospitalOrgScreen> {
             ])),
             pad(SliverList.builder(
               itemCount: shown.length,
-              itemBuilder: (context, i) => Padding(padding: const EdgeInsets.only(bottom: 14), child: _BranchCard(branch: shown[i])),
+              itemBuilder: (context, i) => Padding(padding: const EdgeInsets.only(bottom: 14), child: _BranchCard(branch: shown[i], away: pos == null ? null : awayLabel(kmFrom(pos, shown[i])), query: widget.query)),
             )),
             pad(SliverList.list(children: [
               const DsLabel('Need help?'),
@@ -528,9 +535,11 @@ final class _HospitalOrgScreenState extends ConsumerState<HospitalOrgScreen> {
 
 /// One branch: a large photo with its name, then the address and directions.
 final class _BranchCard extends StatelessWidget {
-  const _BranchCard({required this.branch});
+  const _BranchCard({required this.branch, this.away, this.query = ''});
 
   final Map<String, dynamic> branch;
+  final String? away;
+  final String query;
 
   @override
   Widget build(BuildContext context) {
@@ -543,7 +552,7 @@ final class _BranchCard extends StatelessWidget {
     return DsCard(
       radius: 26,
       padding: const EdgeInsets.all(7),
-      onTap: () => openHospital(context, branch),
+      onTap: () => openHospital(context, branch, q: query),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(20),
@@ -563,7 +572,7 @@ final class _BranchCard extends StatelessWidget {
                 bottom: 13,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 20, height: 1.2, fontWeight: FontWeight.w700, letterSpacing: -0.5)),
-                  if (city.isNotEmpty && city != title) Text(city, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xE6FFFFFF), fontSize: 12.5)),
+                  if ((city.isNotEmpty && city != title) || away != null) Text([if (away != null) away!, if (city.isNotEmpty && city != title) city].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xE6FFFFFF), fontSize: 12.5)),
                 ]),
               ),
             ]),

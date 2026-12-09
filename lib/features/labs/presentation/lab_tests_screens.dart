@@ -277,7 +277,9 @@ final class _LabTestsScreenState extends ConsumerState<LabTestsScreen> {
         ref.invalidate(centreTestsProvider);
       },
       children: [
+        if (at != null) CartFromOtherLab(centreId: _centreIdOf(at), labName: entityTitle(at.centre)),
         SearchBox(controller: _search, hint: total > 0 ? 'Search ${_count(total)} tests' : 'Search tests', flat: true, slim: true, onChanged: _typed),
+        if (at != null) Padding(padding: const EdgeInsets.fromLTRB(4, 8, 0, 0), child: Text('Prices at ${entityTitle(at.centre)}', style: TextStyle(color: AppColors.textMuted, fontSize: 12.5))),
         const SizedBox(height: 12),
         ChipStrip(labels: _chips.keys.toList(), selected: _need.isEmpty && (_chip != 'All' || _term.isEmpty) ? _chip : '', onTap: (l) => _pick(l, '', _chips[l]!)),
         const SizedBox(height: 12),

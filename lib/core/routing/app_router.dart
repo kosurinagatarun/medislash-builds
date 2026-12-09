@@ -165,11 +165,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: RoutePaths.hospital,
-        builder: (_, state) => HospitalDetailScreen(hospitalId: state.pathParameters['id']!),
+        builder: (_, state) => HospitalDetailScreen(hospitalId: state.pathParameters['id']!, query: state.uri.queryParameters['q'] ?? ''),
       ),
       GoRoute(
         path: RoutePaths.hospitalOrg,
-        builder: (_, state) => HospitalOrgScreen(slug: state.pathParameters['organisationSlug']!),
+        builder: (_, state) => HospitalOrgScreen(slug: state.pathParameters['organisationSlug']!, query: state.uri.queryParameters['q'] ?? ''),
       ),
       GoRoute(path: RoutePaths.appointments, builder: (_, __) => const AppointmentsHubScreen()),
       GoRoute(
@@ -199,15 +199,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: RoutePaths.hospitalDoctors,
-        builder: (_, state) => HospitalDoctorsScreen(hospitalId: state.pathParameters['id']!, department: state.uri.queryParameters['department']),
+        builder: (_, state) => HospitalDoctorsScreen(hospitalId: state.pathParameters['id']!, department: state.uri.queryParameters['department'], query: state.uri.queryParameters['q'] ?? ''),
       ),
       GoRoute(
         path: RoutePaths.diagnosticsOrg,
-        builder: (_, state) => DiagnosticOrgCentresScreen(slug: state.pathParameters['organisationSlug']!),
+        builder: (_, state) => DiagnosticOrgCentresScreen(slug: state.pathParameters['organisationSlug']!, query: state.uri.queryParameters['q'] ?? ''),
       ),
       GoRoute(
         path: RoutePaths.diagnosticCentre,
-        builder: (_, state) => DiagnosticCentreDetailScreen(centreId: state.pathParameters['id']!),
+        builder: (_, state) => DiagnosticCentreDetailScreen(centreId: state.pathParameters['id']!, query: state.uri.queryParameters['q'] ?? ''),
       ),
       GoRoute(path: RoutePaths.diagnosticsCart, builder: (_, __) => const DiagnosticsCartScreen()),
       GoRoute(path: RoutePaths.diagnosticsCheckout, builder: (_, __) => const DiagnosticsCheckoutScreen()),

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:medislashapk/core/location/selected_city_provider.dart';
+import 'package:medislashapk/core/location/user_position.dart';
 import 'package:medislashapk/core/routing/route_paths.dart';
 import 'package:medislashapk/core/theme/app_icons.dart';
 import 'package:medislashapk/core/theme/app_theme.dart';
@@ -212,6 +213,11 @@ final class _DiagnosticCentresScreenState extends ConsumerState<DiagnosticCentre
         controller: _search,
         hint: 'Test or lab name',
         onChanged: (_) => setState(() {}),
+        // The keyboard's Search key opens the tests for this word when no lab carries that name.
+        onSubmitted: (v) {
+          final q = v.trim();
+          if (q.length >= 2 && rows.isEmpty) context.push('${RoutePaths.labTests}?q=${Uri.encodeQueryComponent(q)}');
+        },
         buttonIcon: Icons.tune_rounded,
         buttonLabel: 'Filter labs',
         badge: _filters.active,
@@ -234,13 +240,16 @@ final class _DiagnosticCentresScreenState extends ConsumerState<DiagnosticCentre
         },
       ),
       const SizedBox(height: 10),
-    ];
-
-    final tail = <Widget>[
-      if (query.isNotEmpty)
+      // Right under the box, not after the lab list, so a test search is always one tap away.
+      if (query.isNotEmpty) ...[
         DsGroup(children: [
           DsRow(icon: Icons.science_outlined, title: 'Search tests for "$query"', onTap: () => context.push('${RoutePaths.labTests}?q=${Uri.encodeQueryComponent(query)}')),
         ]),
+        const SizedBox(height: 10),
+      ],
+    ];
+
+    final tail = <Widget>[
       if (!narrowed && centres.isNotEmpty) CommonTests(title: 'Common tests', onSeeAll: () => context.push(RoutePaths.labTests)),
       const SizedBox(height: 14),
       Align(
@@ -360,8 +369,11 @@ final class LabBrandsScreen extends ConsumerWidget {
 
 /// Branches of one lab brand.
 final class DiagnosticOrgCentresScreen extends ConsumerStatefulWidget {
-  const DiagnosticOrgCentresScreen({super.key, required this.slug});
+  const DiagnosticOrgCentresScreen({super.key, required this.slug, this.query = ''});
   final String slug;
+
+  /// The search that led here, passed on to the branch that is opened.
+  final String query;
 
   @override
   ConsumerState<DiagnosticOrgCentresScreen> createState() => _DiagnosticOrgCentresScreenState();
@@ -386,7 +398,10 @@ final class _DiagnosticOrgCentresScreenState extends ConsumerState<DiagnosticOrg
     void back() => context.canPop() ? context.pop() : context.go(RoutePaths.diagnostics);
     final data = async.valueOrNull;
     final name = '${data?.org['name'] ?? ''}'.trim();
-    final rows = data == null ? const <Map<String, dynamic>>[] : _filterCentres(data.centres, _search.text.trim(), _filters, city.name);
+    final pos = ref.watch(userPositionProvider).valueOrNull;
+    // Nearest branch first once the phone's position is known (unless a sort was picked).
+    final filtered = data == null ? const <Map<String, dynamic>>[] : _filterCentres(data.centres, _search.text.trim(), _filters, city.name);
+    final rows = _filters.sortKey.isEmpty ? nearestFirst(filtered, pos) : filtered;
 
     return PopScope(
       canPop: false,
@@ -443,7 +458,12 @@ final class _DiagnosticOrgCentresScreenState extends ConsumerState<DiagnosticOrg
                   itemCount: rows.length,
                   itemBuilder: (context, i) => Padding(
                     padding: const EdgeInsets.only(bottom: 10),
-                    child: LabRowCard(centre: rows[i], title: labArea(rows[i]).isEmpty ? labCentreName(rows[i]) : labArea(rows[i]), area: '${rows[i]['address'] ?? ''}'.trim()),
+                    child: LabRowCard(
+                      centre: rows[i],
+                      title: labArea(rows[i]).isEmpty ? labCentreName(rows[i]) : labArea(rows[i]),
+                      area: [if (pos != null) awayLabel(kmFrom(pos, rows[i])), '${rows[i]['address'] ?? ''}'.trim()].where((e) => e != null && e.isNotEmpty).join(' · '),
+                      onTap: () => openLabCentre(context, rows[i], q: widget.query),
+                    ),
                   ),
                 ),
               ]),

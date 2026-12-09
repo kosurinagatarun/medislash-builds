@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:medislashapk/core/location/selected_city_provider.dart';
 import 'package:medislashapk/core/auth/auth_providers.dart';
 import 'package:medislashapk/core/cart/cart_providers.dart';
+import 'package:medislashapk/core/routing/route_paths.dart';
 import 'package:medislashapk/core/theme/app_theme.dart';
 import 'package:medislashapk/features/auth/presentation/login_dialog.dart';
 import 'package:medislashapk/features/home/presentation/widgets/home_design.dart' show labPackagePercent;
@@ -85,7 +86,9 @@ List<Map<String, dynamic>> interleaveLabs(List<Map<String, dynamic>> centres) {
   return out;
 }
 
-void openLabCentre(BuildContext context, Map<String, dynamic> c) => context.push('/diagnostics/centres/${diagnosticCentreRouteSegment(c)}');
+/// [q] is the search that led here; the lab page opens with its tests filtered to it.
+void openLabCentre(BuildContext context, Map<String, dynamic> c, {String q = ''}) =>
+    context.push('/diagnostics/centres/${diagnosticCentreRouteSegment(c)}${q.trim().isEmpty ? '' : '?q=${Uri.encodeQueryComponent(q.trim())}'}');
 
 /// Compact lab card: photo, name, area, package discount and arrow.
 final class LabRowCard extends StatelessWidget {
@@ -215,15 +218,18 @@ Future<void> addToLabCart(
   if (!ok || !context.mounted) return;
   if (ref.read(authStateProvider).user == null) return;
   final cart = ref.read(diagnosticsCartProvider.notifier);
-  if (!cart.isSameCentre(item.centreId)) {
+  if (!cart.isSameCentre(item.centreId, labName: centreName)) {
+    final held = ref.read(diagnosticsCartProvider);
+    final heldLab = diagnosticsCartLabName(held);
+    final count = held.fold<int>(0, (n, e) => n + e.quantity);
     final replace = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Switch lab?'),
-        content: Text('Your cart has items from another lab. Replace it with items from $centreName?'),
+        title: const Text('Replace cart items?'),
+        content: Text('Your cart has $count item${count == 1 ? '' : 's'} from ${heldLab.isEmpty ? 'another lab' : heldLab}. One order covers one lab, so discard them and add this from $centreName?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Replace')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('No')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Yes, start afresh')),
         ],
       ),
     );
@@ -236,6 +242,45 @@ Future<void> addToLabCart(
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(appointmentOnly ? 'Added to visit list' : 'Added to cart'), duration: const Duration(seconds: 2)));
+}
+
+/// Shown on a lab's pages when the cart holds another lab's tests: names that lab and links to its cart.
+final class CartFromOtherLab extends ConsumerWidget {
+  const CartFromOtherLab({super.key, required this.centreId, required this.labName});
+
+  final dynamic centreId;
+  final String labName;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cart = ref.watch(diagnosticsCartProvider);
+    if (cart.isEmpty) return const SizedBox.shrink();
+    final key = '$centreId'.trim();
+    final held = diagnosticsCartCentreId(cart);
+    final heldName = diagnosticsCartLabName(cart);
+    final same = held.isNotEmpty && key.isNotEmpty ? held == key : (heldName.isNotEmpty && heldName.toLowerCase() == labName.trim().toLowerCase());
+    if (same) return const SizedBox.shrink();
+    final count = cart.fold<int>(0, (n, e) => n + e.quantity);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: DsCard(
+        radius: 16,
+        onTap: () => context.push(RoutePaths.diagnosticsCart),
+        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+        child: Row(children: [
+          Icon(Icons.shopping_cart_outlined, size: 20, color: AppColors.primary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Your cart has $count item${count == 1 ? '' : 's'} from ${heldName.isEmpty ? 'another lab' : heldName}. Adding here replaces them.',
+              style: TextStyle(color: AppColors.textPrimary, fontSize: 12.5, height: 1.35),
+            ),
+          ),
+          TextButton(onPressed: () => context.push(RoutePaths.diagnosticsCart), child: const Text('View cart')),
+        ]),
+      ),
+    );
+  }
 }
 
 final labCartCountProvider = Provider<int>((ref) => ref.watch(diagnosticsCartProvider).fold(0, (sum, e) => sum + e.quantity));

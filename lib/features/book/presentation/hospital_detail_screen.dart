@@ -12,6 +12,7 @@ import 'package:medislashapk/core/api/website_api.dart';
 import 'package:medislashapk/core/routing/route_paths.dart';
 import 'package:medislashapk/core/theme/app_icons.dart';
 import 'package:medislashapk/core/theme/app_theme.dart';
+import 'package:medislashapk/shared/utils/search_match.dart';
 import 'package:medislashapk/features/book/data/book_providers.dart';
 import 'package:medislashapk/features/book/data/doctor_catalog_logic.dart';
 import 'package:medislashapk/features/book/data/hospital_display_title.dart';
@@ -215,13 +216,28 @@ IconData _departmentIcon(String name) {
   return Icons.medical_services_outlined;
 }
 
-void _openDoctors(BuildContext context, String hospitalId, [String? department]) =>
-    context.push('/hospital-doctors/$hospitalId${department == null ? '' : '?department=${Uri.encodeQueryComponent(department)}'}');
+void _openDoctors(BuildContext context, String hospitalId, [String? department, String query = '']) {
+  final args = [
+    if (department != null) 'department=${Uri.encodeQueryComponent(department)}',
+    if (query.trim().isNotEmpty) 'q=${Uri.encodeQueryComponent(query.trim())}',
+  ];
+  context.push('/hospital-doctors/$hospitalId${args.isEmpty ? '' : '?${args.join('&')}'}');
+}
+
+/// Doctors whose name, department or speciality fits the search [q].
+List<Map<String, dynamic>> _doctorHits(List<Map<String, dynamic>> doctors, String q) =>
+    [for (final d in doctors) if (searchHit(q, _doctorParts(d))) d];
+
+List<Object?> _doctorParts(Map<String, dynamic> d) =>
+    [d['name'], d['doctor_name'], d['f_name'], d['l_name'], d['department_name'], d['specialization'], d['designation']];
 
 
 final class HospitalDetailScreen extends ConsumerStatefulWidget {
-  const HospitalDetailScreen({super.key, required this.hospitalId});
+  const HospitalDetailScreen({super.key, required this.hospitalId, this.query = ''});
   final String hospitalId;
+
+  /// The search that led here: matching doctors are shown first.
+  final String query;
 
   @override
   ConsumerState<HospitalDetailScreen> createState() => _HospitalDetailScreenState();
@@ -257,6 +273,7 @@ final class _HospitalDetailScreenState extends ConsumerState<HospitalDetailScree
     final doctors = doctorsAsync.valueOrNull ?? const <Map<String, dynamic>>[];
     final senior = [...doctors]..sort((a, b) => doctorExperienceYears(b).compareTo(doctorExperienceYears(a)));
     final departments = _departments(doctors);
+    final hits = widget.query.trim().isEmpty ? const <Map<String, dynamic>>[] : _doctorHits(doctors, widget.query);
     final testimonials = ref.watch(clinicTestimonialsProvider(_text(clinic['id']))).valueOrNull ?? const <Map<String, dynamic>>[];
     final imageUrl = entityImageUrl(clinic);
     final address = _text(clinic['address']);
@@ -336,6 +353,10 @@ final class _HospitalDetailScreenState extends ConsumerState<HospitalDetailScree
                       ],
                     ]),
                     if (tiers.isNotEmpty) ...[const SizedBox(height: 12), SavingsHighlight(tiers: tiers)],
+                    if (hits.isNotEmpty) ...[
+                      PartTitle('Matches "${widget.query.trim()}"', action: hits.length > 8 ? 'All ${hits.length}' : null, onAction: () => _openDoctors(context, widget.hospitalId, null, widget.query), top: 14),
+                      _DoctorRail(doctors: hits.take(8).toList()),
+                    ],
                     if (departments.isNotEmpty) ...[
                       PartTitle('Specialities', action: departments.length > 4 ? 'See all' : null, onAction: () => _allDepartments(departments), top: 14),
                       _Specialities(departments: departments.entries.take(4).toList(), onTap: (d) => _openDoctors(context, widget.hospitalId, d)),
@@ -364,7 +385,7 @@ final class _HospitalDetailScreenState extends ConsumerState<HospitalDetailScree
                     if (phone.isNotEmpty) DsListRow(leading: const QuietTile(AppIcons.phone), title: _phoneLabel(phone), subtitle: 'Hospital front desk', onTap: call),
                     for (final c in contacts) DsListRow(leading: QuietTile(c.$1), title: c.$2, subtitle: c.$3, onTap: c.$4),
                     if (orgSlug.isNotEmpty && _text(clinic['organisation_id']).isNotEmpty)
-                      DsListRow(leading: const QuietTile(Icons.hub_outlined, green: true), title: 'More locations in this hospital network', subtitle: _text(clinic['organisation_name']), onTap: () => context.push('/hospitals/org/$orgSlug')),
+                      DsListRow(leading: const QuietTile(Icons.hub_outlined, green: true), title: 'More locations in this hospital network', subtitle: _text(clinic['organisation_name']), onTap: () => context.push('/hospitals/org/$orgSlug${widget.query.trim().isEmpty ? '' : '?q=${Uri.encodeQueryComponent(widget.query.trim())}'}')),
                     if (photos.isNotEmpty) ...[
                       const PartTitle('Photos'),
                       SizedBox(
@@ -688,10 +709,13 @@ final class _Story extends StatelessWidget {
 
 /// Every doctor of one hospital, with department and specialisation filters.
 final class HospitalDoctorsScreen extends ConsumerStatefulWidget {
-  const HospitalDoctorsScreen({super.key, required this.hospitalId, this.department});
+  const HospitalDoctorsScreen({super.key, required this.hospitalId, this.department, this.query = ''});
 
   final String hospitalId;
   final String? department;
+
+  /// The search that led here: matching doctors come first.
+  final String query;
 
   @override
   ConsumerState<HospitalDoctorsScreen> createState() => _HospitalDoctorsScreenState();
@@ -709,10 +733,10 @@ final class _HospitalDoctorsScreenState extends ConsumerState<HospitalDoctorsScr
     List<String> unique(String key) => (docs.map((d) => _text(d[key])).where((e) => e.isNotEmpty).toSet().toList())..sort();
     final departments = unique('department_name');
     final specialisations = unique('specialization');
-    final filtered = [
+    final filtered = matchesFirst([
       for (final d in docs)
         if ((_deptFilter == null || _text(d['department_name']) == _deptFilter) && (_specFilter == null || _text(d['specialization']) == _specFilter)) d,
-    ];
+    ], widget.query, _doctorParts);
     final comparing = ref.watch(doctorComparisonProvider).isNotEmpty;
     final layout = ref.watch(doctorLayoutProvider);
 

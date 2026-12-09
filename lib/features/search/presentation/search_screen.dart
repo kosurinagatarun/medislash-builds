@@ -195,6 +195,12 @@ final class _SearchScreenState extends ConsumerState<SearchScreen> {
     _commitFreeText(q);
   }
 
+  /// '?q=word' for the search on screen, empty when there is none.
+  String _carryQuery() {
+    final q = _committedQuery.trim();
+    return q.length >= 2 ? '?q=${Uri.encodeQueryComponent(q)}' : '';
+  }
+
   void _openSuggestion(Map<String, dynamic> item) {
     final type = item['type']?.toString() ?? '';
     if (type == 'department') {
@@ -214,8 +220,11 @@ final class _SearchScreenState extends ConsumerState<SearchScreen> {
     }
 
     final path = item['path']?.toString() ?? item['url']?.toString() ?? '';
+    final typed = _controller.text.trim();
+    // Hospitals, labs and their networks open with the word that was searched, so the page can lead with it.
+    final carry = typed.length >= 2 && type != 'doctor' ? '${path.contains('?') ? '&' : '?'}q=${Uri.encodeQueryComponent(typed)}' : '';
     if (path.startsWith('/')) {
-      context.push(path);
+      context.push('$path$carry');
       return;
     }
     switch (type) {
@@ -223,13 +232,13 @@ final class _SearchScreenState extends ConsumerState<SearchScreen> {
         context.push('/doctor/${doctorRouteSegment(item)}');
       case 'diagnostic_centre':
       case 'lab':
-        context.push('/diagnostics/centres/${diagnosticCentreRouteSegment(item)}');
+        context.push('/diagnostics/centres/${diagnosticCentreRouteSegment(item)}$carry');
       case 'clinic':
       case 'hospital':
         final name = Uri.encodeComponent(
           entityTitle(item, keys: const ['label', 'title', 'name', 'f_name']),
         );
-        context.push('/hospital/$name/${clinicRouteSegment(item)}');
+        context.push('/hospital/$name/${clinicRouteSegment(item)}$carry');
       default:
         final fallback = item['query']?.toString() ?? _suggestionTitle(item);
         if (fallback.trim().isNotEmpty) _commitFreeText(fallback.trim());
@@ -465,11 +474,11 @@ final class _SearchScreenState extends ConsumerState<SearchScreen> {
                         onOpenClinic: (c) {
                           final title = hospitalBranchDisplayTitle(c);
                           context.push(
-                            '/hospital/${Uri.encodeComponent(title)}/${clinicRouteSegment(c)}',
+                            '/hospital/${Uri.encodeComponent(title)}/${clinicRouteSegment(c)}${_carryQuery()}',
                           );
                         },
                         onOpenLab: (c) => context.push(
-                          '/diagnostics/centres/${diagnosticCentreRouteSegment(c)}',
+                          '/diagnostics/centres/${diagnosticCentreRouteSegment(c)}${_carryQuery()}',
                         ),
                         onRefresh: () async {
                           ref.invalidate(doctorsProvider);

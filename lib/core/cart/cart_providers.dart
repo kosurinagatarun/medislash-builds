@@ -27,6 +27,18 @@ String cartItemCentreId(CartItem item) {
   return '';
 }
 
+/// Name of the lab a cart line was added from.
+String cartItemLabName(CartItem item) => '${item.extra['labName'] ?? item.extra['centre_name'] ?? ''}'.trim();
+
+/// Name of the lab the cart belongs to ('' when unknown).
+String diagnosticsCartLabName(List<CartItem> cart) {
+  for (final item in cart) {
+    final n = cartItemLabName(item);
+    if (n.isNotEmpty) return n;
+  }
+  return '';
+}
+
 /// First usable centre id found in the diagnostics cart.
 String diagnosticsCartCentreId(List<CartItem> cart) {
   for (final item in cart) {
@@ -149,16 +161,18 @@ final class DiagnosticsCartNotifier extends StateNotifier<List<CartItem>> {
     );
   }
 
-  /// True when cart is empty or every line belongs to [centreId].
-  bool isSameCentre(dynamic centreId) {
+  /// True when cart is empty or every line belongs to [centreId] (one lab per cart, like one
+  /// restaurant per Swiggy cart). A line with no centre id is matched by lab name instead; when
+  /// that is unknown too the cart is treated as another lab, so the user is asked.
+  bool isSameCentre(dynamic centreId, {String labName = ''}) {
     if (state.isEmpty) return true;
     final key = _normCentreId(centreId);
-    if (key.isEmpty) return false;
+    final name = labName.trim().toLowerCase();
     return state.every((e) {
       final existing = cartItemCentreId(e);
-      // Lines missing a centre id are treated as compatible and get backfilled on add.
-      if (existing.isEmpty) return true;
-      return existing == key;
+      if (existing.isNotEmpty && key.isNotEmpty) return existing == key;
+      final other = cartItemLabName(e).toLowerCase();
+      return name.isNotEmpty && other.isNotEmpty && other == name;
     });
   }
 
