@@ -223,15 +223,44 @@ final class OtpBoxes extends StatefulWidget {
 
 final class _OtpBoxesState extends State<OtpBoxes> {
   final _focus = FocusNode();
+  bool _submitted = false;
 
   @override
   void initState() {
     super.initState();
     _focus.addListener(_changed);
     widget.controller.addListener(_changed);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _focusNow());
   }
 
-  void _changed() => setState(() {});
+  @override
+  void didUpdateWidget(OtpBoxes old) {
+    super.didUpdateWidget(old);
+    if (old.controller != widget.controller) {
+      old.controller.removeListener(_changed);
+      widget.controller.addListener(_changed);
+    }
+    // The field is disabled while a request runs; bring the keyboard back after.
+    if (!old.enabled && widget.enabled) WidgetsBinding.instance.addPostFrameCallback((_) => _focusNow());
+  }
+
+  void _focusNow() {
+    if (mounted && widget.enabled && !_focus.hasFocus) _focus.requestFocus();
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    final complete = widget.controller.text.length >= 6;
+    if (!complete) _submitted = false;
+    setState(() {});
+    // Submit once as soon as the sixth digit lands (typed, pasted or SMS autofill).
+    if (complete && !_submitted && widget.enabled && widget.onSubmitted != null) {
+      _submitted = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.enabled) widget.onSubmitted!();
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -240,67 +269,87 @@ final class _OtpBoxesState extends State<OtpBoxes> {
     super.dispose();
   }
 
+  void _tap() {
+    if (!widget.enabled) return;
+    _focus.requestFocus();
+    SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+  }
+
   @override
   Widget build(BuildContext context) {
     final code = widget.controller.text;
-    return SizedBox(
-      height: widget.height,
-      child: Stack(
-        children: [
-          ExcludeSemantics(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < 6; i++) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  Expanded(
-                    child: Builder(builder: (_) {
-                      final active = _focus.hasFocus && i == (code.length > 5 ? 5 : code.length);
-                      return Container(
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: active ? AppColors.surface : AppColors.surfaceSubtle,
-                          borderRadius: BorderRadius.circular(15),
-                          border: Border.all(color: active ? AppColors.action : Colors.transparent, width: 2),
-                        ),
-                        child: Text(i < code.length ? code[i] : '', style: TextStyle(color: AppColors.textPrimary, fontSize: 24, fontWeight: FontWeight.w800)),
-                      );
-                    }),
+    return AutofillGroup(
+      child: SizedBox(
+        height: widget.height,
+        child: Stack(
+          children: [
+            // The real field sits underneath, normal size, invisible text.
+            Positioned.fill(
+              child: Semantics(
+                label: '6-digit code',
+                textField: true,
+                child: TextField(
+                  controller: widget.controller,
+                  focusNode: _focus,
+                  enabled: widget.enabled,
+                  autofocus: true,
+                  expands: true,
+                  maxLines: null,
+                  minLines: null,
+                  showCursor: false,
+                  enableInteractiveSelection: false,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.done,
+                  autofillHints: const [AutofillHints.oneTimeCode],
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
+                  style: const TextStyle(color: Colors.transparent, fontSize: 16),
+                  decoration: const InputDecoration(
+                    filled: false,
+                    counterText: '',
+                    contentPadding: EdgeInsets.zero,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
                   ),
-                ],
-              ],
-            ),
-          ),
-          Positioned.fill(
-            child: Semantics(
-              label: '6-digit code',
-              child: TextField(
-                controller: widget.controller,
-                focusNode: _focus,
-                enabled: widget.enabled,
-                autofocus: true,
-                expands: true,
-                maxLines: null,
-                minLines: null,
-                showCursor: false,
-                keyboardType: TextInputType.number,
-                autofillHints: const [AutofillHints.oneTimeCode],
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
-                onSubmitted: widget.onSubmitted == null ? null : (_) => widget.onSubmitted!(),
-                style: const TextStyle(color: Colors.transparent, fontSize: 1),
-                decoration: const InputDecoration(
-                  filled: false,
-                  counterText: '',
-                  contentPadding: EdgeInsets.zero,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  disabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
                 ),
               ),
             ),
-          ),
-        ],
+            // Boxes on top, tapping them always brings the keyboard back.
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _tap,
+                child: ExcludeSemantics(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < 6; i++) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        Expanded(
+                          child: Builder(builder: (_) {
+                            final active = _focus.hasFocus && i == (code.length > 5 ? 5 : code.length);
+                            return Container(
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: active ? AppColors.surface : AppColors.surfaceSubtle,
+                                borderRadius: BorderRadius.circular(15),
+                                border: Border.all(color: active ? AppColors.action : Colors.transparent, width: 2),
+                              ),
+                              child: Text(i < code.length ? code[i] : '', style: TextStyle(color: AppColors.textPrimary, fontSize: 24, fontWeight: FontWeight.w800)),
+                            );
+                          }),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
