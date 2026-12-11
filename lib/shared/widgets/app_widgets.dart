@@ -359,7 +359,11 @@ final class _AppExperienceWrapperState extends ConsumerState<AppExperienceWrappe
                         'Sign in',
                         onPressed: () {
                           ref.read(authStateProvider.notifier).clearSessionExpiredFlag();
-                          ref.read(appRouterProvider).push(RoutePaths.login);
+                          final router = ref.read(appRouterProvider);
+                          // Open the sign-in screen once; never stack a second copy on top.
+                          if (router.routerDelegate.currentConfiguration.uri.path != RoutePaths.login) {
+                            router.push(RoutePaths.login);
+                          }
                         },
                       ),
                     ),

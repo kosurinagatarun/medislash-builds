@@ -149,8 +149,13 @@ final class AuthNotifier extends StateNotifier<AuthState> {
     state = const AuthState();
   }
 
+  /// The server rejected the saved sign-in. Sign out once and ask the user to sign in again.
+  /// Clearing the user stops every signed-in screen from asking again with the rejected token,
+  /// which otherwise loops (each state change reloads them, they fail, and mark expiry again).
   void markSessionExpired() {
-    state = state.copyWith(sessionExpired: true);
+    if (state.sessionExpired || !state.isLoggedIn) return;
+    SecureStorage.clearSession();
+    state = const AuthState(sessionExpired: true);
   }
 
   Future<void> logout() async {
@@ -159,6 +164,7 @@ final class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   void clearSessionExpiredFlag() {
+    if (!state.sessionExpired) return;
     state = state.copyWith(sessionExpired: false);
   }
 }
