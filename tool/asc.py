@@ -257,6 +257,9 @@ def testflight():
     if not build:
         sys.exit("No processed build yet, try again in a few minutes")
     print("Newest valid build:", build["attributes"]["version"])
+    detail = call("GET", f"/v1/builds/{build['id']}/buildBetaDetail", ok_missing=True).get("data") or {}
+    a = detail.get("attributes", {})
+    print("Beta state: internal", a.get("internalBuildState"), "| external", a.get("externalBuildState"))
     groups = call("GET", f"/v1/apps/{APP_ID}/betaGroups?limit=50")["data"]
     group = next((g for g in groups if g["attributes"]["name"] == "Public testers"), None)
     if not group:
