@@ -16,8 +16,8 @@ import urllib.request
 APP_ID = "6771648395"
 HOST = "https://api.appstoreconnect.apple.com"
 WHATS_NEW = (
-    "A fresh new design with light and dark themes. Easier ways to find and compare "
-    "doctors, hospitals and labs. Faster map. Fixes and improvements."
+    "Fixes for booking and payments, photo uploads, notifications, "
+    "and invoice and prescription downloads."
 )
 NOTES = (
     "Sign in with the demo account: enter the 10 digit mobile number given as the user name, "
