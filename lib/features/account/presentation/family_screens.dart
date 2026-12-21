@@ -358,7 +358,8 @@ final class _MemberFormState extends ConsumerState<_MemberForm> {
     if (confirm != true || !mounted) return;
     final router = GoRouter.of(context);
     try {
-      await ref.read(apiClientProvider).post(ApiEndpoints.deleteFamilyMember, auth: true, data: {'id': '${widget.member!['id']}'});
+      final res = await ref.read(apiClientProvider).post(ApiEndpoints.deleteFamilyMember, auth: true, data: {'id': '${widget.member!['id']}'});
+      if (!res.isSuccessful) throw ApiException(res.message ?? 'Could not delete this family member');
       if (!mounted) return;
       ref.invalidate(familyMembersProvider);
       // Leave the form and the deleted member's page.

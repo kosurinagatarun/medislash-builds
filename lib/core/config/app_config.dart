@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:medislashapk/core/api/api_endpoints.dart';
@@ -14,8 +15,8 @@ final appConfigProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async
 final maintenanceEnabledProvider = Provider<bool>((ref) {
   final config = ref.watch(appConfigProvider).valueOrNull;
   if (config == null) return false;
-  final item = config.where((e) => e['id_name'] == 'web_technical_issue_enable').firstOrNull;
-  return item?['value']?.toString() == 'true';
+  final app = defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android';
+  return ['web', app].any((p) => configValue(config, '${p}_technical_issue_enable') == 'true');
 });
 
 final appNameProvider = Provider<String>((ref) {

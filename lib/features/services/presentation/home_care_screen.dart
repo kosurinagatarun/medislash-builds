@@ -245,7 +245,13 @@ final class _HomeCareRequestScreenState extends ConsumerState<HomeCareRequestScr
   }
 
   Future<void> _pickFiles() async {
-    final picked = await FilePickerService.pickDocuments(allowMultiple: true);
+    final List<PickedUploadFile> picked;
+    try {
+      picked = await FilePickerService.pickDocuments(context, allowMultiple: true);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      return;
+    }
     if (!mounted || picked.isEmpty) return;
     setState(() {
       _attachments.addAll(picked);

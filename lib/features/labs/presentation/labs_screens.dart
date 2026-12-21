@@ -109,7 +109,7 @@ final diagnosticOrdersProvider = FutureProvider<List<Map<String, dynamic>>>((
 });
 
 final diagnosticOrderDetailProvider =
-    FutureProvider.family<Map<String, dynamic>, String>((ref, id) async {
+    FutureProvider.autoDispose.family<Map<String, dynamic>, String>((ref, id) async {
       final res = await ref
           .read(apiClientProvider)
           .get('${ApiEndpoints.diagnosticOrders}/$id', auth: true);

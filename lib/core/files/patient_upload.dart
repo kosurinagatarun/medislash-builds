@@ -1,6 +1,6 @@
 
 import 'package:dio/dio.dart';
-import 'package:file_picker/file_picker.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:medislashapk/core/api/api_client.dart';
@@ -19,13 +19,13 @@ String? patientFileRefusal(String name, int? size) {
 }
 
 /// Opens the file chooser. Throws [ApiException] for a file the server would refuse.
-Future<PickedUploadFile?> pickPatientFile() async {
-  final result = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: kPatientFileTypes);
-  final file = result?.files.firstOrNull;
-  if (file == null || file.path == null) return null;
+Future<PickedUploadFile?> pickPatientFile(BuildContext context) async {
+  final picked = await FilePickerService.pick(context, extensions: kPatientFileTypes);
+  final file = picked.firstOrNull;
+  if (file == null) return null;
   final refusal = patientFileRefusal(file.name, file.size);
   if (refusal != null) throw ApiException(refusal);
-  return PickedUploadFile(path: file.path!, name: file.name, size: file.size);
+  return file;
 }
 
 typedef PatientUpload = Future<void> Function(String endpoint, PickedUploadFile file, Map<String, dynamic> fields);

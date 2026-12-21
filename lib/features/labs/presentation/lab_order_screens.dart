@@ -11,6 +11,8 @@ import 'package:medislashapk/core/auth/auth_providers.dart';
 import 'package:medislashapk/core/cart/cart_providers.dart';
 import 'package:medislashapk/core/config/app_config.dart';
 import 'package:medislashapk/core/config/platform_fee.dart';
+import 'package:medislashapk/core/api/api_response.dart';
+import 'package:medislashapk/core/payments/after_payment.dart';
 import 'package:medislashapk/core/payments/payment_modes.dart';
 import 'package:medislashapk/core/payments/payment_service.dart';
 import 'package:medislashapk/features/labs/data/lab_coupon.dart';
@@ -123,6 +125,19 @@ Widget _loginGate(BuildContext context, {required String title, required String 
       children: [DsMessage(icon: Icons.lock_outline_rounded, title: message, child: DsButton('Login', onPressed: onLogin))],
     );
 
+/// Visit bookings are only for labs that do not take direct test orders; anything unknown counts as not.
+bool labTakesVisitBookings(Map<String, dynamic>? centre) {
+  final direct = centre?['accepts_direct_test_orders'];
+  return direct == false || direct == 0 || direct == '0';
+}
+
+/// The chosen tests, as one line per test for the booking notes.
+String labVisitNotes(List<CartItem> cart) {
+  if (cart.isEmpty) return '';
+  final text = 'Tests requested:\n${cart.map((e) => '- ${e.name}${e.quantity > 1 ? ' x${e.quantity}' : ''}').join('\n')}';
+  return text.length > 6000 ? text.substring(0, 6000) : text;
+}
+
 /// Book a visit at a centre that does not take direct orders.
 final class DiagnosticsBookVisitScreen extends ConsumerStatefulWidget {
   const DiagnosticsBookVisitScreen({super.key, this.orderId, this.centreId});
@@ -199,7 +214,13 @@ final class _DiagnosticsBookVisitScreenState
     }
     final platformFee = ref.read(diagnosticsPlatformFeeProvider);
     final payable = _coupon?.payable ?? platformFee;
+    // The lab learns which tests are wanted from the notes, as on the website.
+    final cart = ref.read(diagnosticsCartProvider);
+    final fromCart = (_orderId == null || _orderId!.isEmpty) && cart.isNotEmpty && diagnosticsCartCentreId(cart) == centreId;
+    final notes = fromCart ? labVisitNotes(cart) : '';
     setState(() => _loading = true);
+    PaymentResult? paidWith;
+    Map<String, dynamic>? sent;
     try {
       // The server accepts only exact source names, and the platform fee must be paid (or the lab must take pay-at-lab).
       final modes = await ref.read(paymentModesProvider.future);
@@ -212,6 +233,7 @@ final class _DiagnosticsBookVisitScreenState
         'user_id': user.id,
         ...bookingChannel(),
         if (_orderId != null && _orderId!.isNotEmpty) 'diagnostic_order_id': _orderId,
+        if (notes.isNotEmpty) 'notes': notes,
       };
       Map<String, dynamic> body;
       if (online) {
@@ -223,22 +245,41 @@ final class _DiagnosticsBookVisitScreenState
           'total_amount': payable,
           if (_coupon != null) 'coupon_code': _coupon!.code,
         };
+        sent = paid;
         final payment = await ref.read(cashfreePaymentServiceProvider).pay(amountInr: payable, paymentType: 'DiagnosticAppointment', payload: paid);
+        paidWith = payment;
         body = {...paid, 'payment_transaction_id': payment.paymentTransactionId};
       } else {
         body = {...base, 'booking_payment_option': 'pay_at_lab'};
       }
-      final res = await ref.read(apiClientProvider).post(ApiEndpoints.diagnosticAppointments, auth: true, data: body);
-      if (!res.isSuccessful)
+      Future<ApiResponse> book() => ref.read(apiClientProvider).post(ApiEndpoints.diagnosticAppointments, auth: true, data: body);
+      // Unpaid bookings are sent once: only a paid one is recognised and not repeated by the server.
+      final res = paidWith == null ? await book() : await retryAfterPayment<ApiResponse>(book, done: (r) => r.isSuccessful, attempts: 5);
+      if (!res.isSuccessful) {
         throw ApiException(res.message ?? 'Could not book visit');
+      }
       final id = res.createdId ?? '0';
+      if (fromCart) await ref.read(diagnosticsCartProvider.notifier).clear();
       if (!mounted) return;
       context.go('/diagnostics/appointments/$id');
     } catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+      final unconfirmed = e is PaymentUnconfirmedException ? e.cfOrderId : null;
+      if (paidWith != null || unconfirmed != null) {
+        await reportFailedBooking(
+          ref,
+          failureType: 'booking_after_payment',
+          failureStage: 'booking',
+          errorMessage: e.toString(),
+          bookingType: 'DiagnosticAppointment',
+          payload: sent,
+          paymentId: paidWith?.paymentTransactionId,
+          gatewayOrderId: paidWith?.cfOrderId ?? unconfirmed,
+        );
+      }
+      if (mounted) {
+        final text = paidWith == null ? e.toString() : 'Your payment was received but the visit is not confirmed yet. Check your lab visits before paying again.';
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), duration: Duration(seconds: paidWith == null ? 4 : 10)));
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -535,8 +576,6 @@ final class _DiagnosticOrdersScreenState extends ConsumerState<DiagnosticOrdersS
                     ),
                 ]),
               ],
-              const SizedBox(height: 10),
-              DsGroup(children: [DsRow(icon: AppIcons.calendar, title: 'Book a lab visit', onTap: () => context.push(RoutePaths.diagnosticsBookAppointment))]),
             ];
           },
         ),
@@ -670,7 +709,8 @@ final class DiagnosticOrderDetailScreen extends ConsumerWidget {
         const SizedBox(height: 10),
         DsGroup(children: [
           DsRow(icon: Icons.receipt_long_outlined, title: 'Invoice', onTap: () => context.push('/diagnostics/invoice/$orderId')),
-          DsRow(icon: AppIcons.calendar, tone: DsTone.green, title: 'Schedule lab visit', onTap: () => context.push('${RoutePaths.diagnosticsBookAppointment}?orderId=$orderId')),
+          if (labTakesVisitBookings(centre))
+            DsRow(icon: AppIcons.calendar, tone: DsTone.green, title: 'Schedule lab visit', onTap: () => context.push('${RoutePaths.diagnosticsBookAppointment}?orderId=$orderId')),
         ]),
         const DsLabel('Need help?'),
         DsGroup(children: [

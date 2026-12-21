@@ -1,3 +1,4 @@
+import 'package:medislashapk/core/files/share_origin.dart';
 import 'package:medislashapk/shared/widgets/design/ds.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -221,7 +222,7 @@ final class _DoctorDetailScreenState extends ConsumerState<DoctorDetailScreen> {
                   header: _PhotoHeader(imageUrl: imageUrl, pill: opdPercent > 0 ? '${opdPercent.round()}% off OPD' : null),
                   headerHeight: MediaQuery.paddingOf(context).top + 204,
                   onBack: goBack,
-                  actions: [OverlapButton(tooltip: 'Share', icon: Icons.ios_share_rounded, onPressed: () => Share.share('$name\nhttps://medislash.in/doctor/${doctorRouteSegment(doctor)}'))],
+                  actions: [OverlapButton(tooltip: 'Share', icon: Icons.ios_share_rounded, onPressed: () => Share.share('$name\nhttps://medislash.in/doctor/${doctorRouteSegment(doctor)}', sharePositionOrigin: shareOrigin(context)))],
                   slivers: [overlapBox(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(22, 4, 22, 0),

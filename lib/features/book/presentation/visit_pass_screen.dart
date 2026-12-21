@@ -1,3 +1,4 @@
+import 'package:medislashapk/core/files/share_origin.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -96,6 +97,7 @@ final class _AppointmentSuccessScreenState extends ConsumerState<AppointmentSucc
   }
 
   Future<void> _addToAppleCalendar(Map<String, dynamic> appt) async {
+    final origin = shareOrigin(context);
     final doctor = [
       appt['doct_f_name'],
       appt['doct_l_name'],
@@ -120,7 +122,7 @@ END:VCALENDAR
     final dir = await getTemporaryDirectory();
     final file = File('${dir.path}/medislash_appointment.ics');
     await file.writeAsString(ics);
-    await Share.shareXFiles([XFile(file.path)], text: title);
+    await Share.shareXFiles([XFile(file.path)], text: title, sharePositionOrigin: origin);
   }
 
   String _v(Map<String, dynamic> appt, List<String> keys) {
@@ -309,7 +311,7 @@ END:VCALENDAR
                 if (!openNow && canDirect) const _Note(Icons.location_on_outlined, 'Get directions appears 30 minutes before your visit.'),
                 const SizedBox(height: 1),
                 DsListRow(icon: Icons.schedule_rounded, title: 'Add to calendar', subtitle: 'Get a reminder', onTap: () => _addToCalendar(appt)),
-                DsListRow(icon: Icons.ios_share_rounded, tone: DsTone.green, title: 'Share with family', subtitle: 'Send the details', onTap: () => Share.share(share)),
+                DsListRow(icon: Icons.ios_share_rounded, tone: DsTone.green, title: 'Share with family', subtitle: 'Send the details', onTap: () => Share.share(share, sharePositionOrigin: shareOrigin(context))),
                 DsListRow(icon: Icons.receipt_long_outlined, title: 'View appointment', subtitle: 'Details or cancel', divider: false, onTap: () => context.go('/appointment/${widget.appointmentId}')),
                 const SizedBox(height: 10),
                 _Note(Icons.info_outline_rounded, _instructionForType(type)),

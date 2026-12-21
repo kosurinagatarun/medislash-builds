@@ -131,8 +131,14 @@ final class _SecondOpinionScreenState extends ConsumerState<SecondOpinionScreen>
   }
 
   Future<void> _pickFiles() async {
-    final picked = await FilePickerService.pickDocuments();
-    if (picked.isEmpty) return;
+    final List<PickedUploadFile> picked;
+    try {
+      picked = await FilePickerService.pickDocuments(context);
+    } catch (e) {
+      if (mounted) _toast(e.toString());
+      return;
+    }
+    if (!mounted || picked.isEmpty) return;
     setState(() {
       _attachments.addAll(picked);
       if (_attachments.length > 10) {

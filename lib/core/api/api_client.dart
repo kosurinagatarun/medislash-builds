@@ -146,6 +146,24 @@ final class ApiClient {
     );
   }
 
+  /// Ends a session on the server. Best effort, and never counted as "session expired".
+  Future<void> revokeToken(String token) async {
+    try {
+      await _dio.post<dynamic>(
+        'logout',
+        // The website stays signed in, so it keeps its own notifications.
+        data: {'keep_web_push': 1},
+        options: Options(
+          headers: {'Accept': 'application/json', 'Authorization': 'Bearer $token', 'X-Api-Token': token},
+          sendTimeout: const Duration(seconds: 8),
+          receiveTimeout: const Duration(seconds: 8),
+        ),
+      );
+    } catch (_) {
+      // Offline: the phone is signed out all the same.
+    }
+  }
+
   static MultipartFile filePart(String path, {String? filename}) {
     final name = filename ?? path.split(RegExp(r'[/\\]')).last;
     return MultipartFile.fromFileSync(path, filename: name);
@@ -334,4 +352,12 @@ final class ApiException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// The gateway may have taken the money, but the app could not get the payment number.
+final class PaymentUnconfirmedException extends ApiException {
+  PaymentUnconfirmedException(this.cfOrderId)
+      : super('We could not confirm your payment yet. If money was deducted, check your bookings in a few minutes before paying again.');
+
+  final String cfOrderId;
 }

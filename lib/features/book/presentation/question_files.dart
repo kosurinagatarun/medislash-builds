@@ -17,7 +17,7 @@ final class AttachmentPicker extends StatelessWidget {
 
   Future<void> _add(BuildContext context) async {
     try {
-      final file = await pickPatientFile();
+      final file = await pickPatientFile(context);
       if (file != null) onChanged([...files, file]);
     } catch (e) {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));

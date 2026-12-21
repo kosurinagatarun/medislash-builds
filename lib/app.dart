@@ -1,3 +1,8 @@
+import 'package:medislashapk/features/notifications/push_notification_bootstrap.dart';
+import 'package:medislashapk/core/auth/auth_providers.dart';
+import 'package:medislashapk/core/api/api_client.dart';
+import "dart:async";
+
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 
@@ -40,6 +45,13 @@ final class MedislashApp extends ConsumerWidget {
         if (context.mounted) rebuildDescendants(context);
       });
     }
+    ref.listen(authStateProvider.select((s) => s.user?.id), (previous, id) {
+      if (id != null) {
+        unawaited(PushNotificationBootstrap.signedIn(ref.read(apiClientProvider), '$id'));
+      } else if (previous != null) {
+        unawaited(PushNotificationBootstrap.signedOut());
+      }
+    });
     return DeepLinkListener(
       onPath: (path) => openLink(ref, path),
       child: MaterialApp.router(

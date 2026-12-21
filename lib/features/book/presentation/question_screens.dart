@@ -216,7 +216,7 @@ final class _QuestionThreadScreenState extends ConsumerState<QuestionThreadScree
 
   Future<void> _attach() async {
     try {
-      final file = await pickPatientFile();
+      final file = await pickPatientFile(context);
       if (file == null) return;
       await ref.read(patientUploadProvider)('patient/questions/${widget.specialist ? 'platform' : 'doctor'}/${widget.threadId}/files', file, const {});
       _reload();

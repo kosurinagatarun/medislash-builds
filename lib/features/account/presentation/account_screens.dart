@@ -30,7 +30,8 @@ final familyMembersProvider = FutureProvider<List<Map<String, dynamic>>>((ref) a
 });
 
 final doctorQuestionThreadProvider =
-    FutureProvider.family<Map<String, dynamic>, String>((ref, threadId) async {
+    FutureProvider.autoDispose.family<Map<String, dynamic>, String>((ref, threadId) async {
+  ref.watch(authStateProvider.select((s) => s.user?.id));
   final res = await ref.read(apiClientProvider).get('${ApiEndpoints.doctorQuestionThread}/$threadId', auth: true);
   return res.mapData ?? {};
 });
@@ -56,23 +57,23 @@ final vitalsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async {
   return res.listData;
 });
 
-final prescriptionsProvider = FutureProvider.family<List<Map<String, dynamic>>, String>((ref, query) async {
+final prescriptionsProvider = FutureProvider.autoDispose.family<List<Map<String, dynamic>>, String>((ref, query) async {
   final user = ref.watch(authStateProvider).user;
   if (user == null) return const [];
   final res = await ref.read(apiClientProvider).get(
         ApiEndpoints.getPrescriptions,
-        query: {'user_id': '${user.id}', 'search_query': query},
+        query: {'user_id': '${user.id}', if (query.trim().isNotEmpty) 'search': query.trim()},
         auth: true,
       );
   return res.listData;
 });
 
-final filesProvider = FutureProvider.family<List<Map<String, dynamic>>, String>((ref, query) async {
+final filesProvider = FutureProvider.autoDispose.family<List<Map<String, dynamic>>, String>((ref, query) async {
   final user = ref.watch(authStateProvider).user;
   if (user == null) return const [];
   final res = await ref.read(apiClientProvider).get(
         ApiEndpoints.getFiles,
-        query: {'user_id': '${user.id}', 'search_query': query},
+        query: {'user_id': '${user.id}', if (query.trim().isNotEmpty) 'search': query.trim()},
         auth: true,
       );
   return res.listData;
@@ -84,7 +85,8 @@ String patientFileUrl(Map<String, dynamic> file) {
   return 'https://api.medislash.in/storage/$raw'.replaceAll('//storage', '/storage');
 }
 
-final doctorQuestionsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async {
+final doctorQuestionsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
+  ref.watch(authStateProvider.select((s) => s.user?.id));
   final res = await ref.read(apiClientProvider).get(ApiEndpoints.myDoctorQuestions, auth: true);
   return res.listData;
 });

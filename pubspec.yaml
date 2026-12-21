@@ -5,7 +5,7 @@ publish_to: "none"
 # Version format: MAJOR.MINOR.PATCH+BUILD
 # - 2.0.21 → versionName (Play Store / in-app)
 # - +7     → versionCode (must increase each Play upload)
-version: 2.1.1+16
+version: 2.1.5+18
 
 environment:
   sdk: ^3.10.1
@@ -45,6 +45,7 @@ dependencies:
   latlong2: ^0.10.1
   qr_flutter: ^4.1.0
   uuid: ^4.5.1
+  image_picker: ^1.2.3
 
 dev_dependencies:
   flutter_test:

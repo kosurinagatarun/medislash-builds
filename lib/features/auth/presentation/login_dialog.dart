@@ -42,7 +42,7 @@ Future<bool> ensureLoggedInDialog(
     final user = ref.read(authStateProvider).user;
     if (user != null && user.needsProfileCompletion) {
       final path = signupRedirect ?? '';
-      await context.push('${RoutePaths.signup}?redirect=${Uri.encodeComponent(path)}');
+      await context.push('${RoutePaths.signup}?back=1&redirect=${Uri.encodeComponent(path)}');
       return ref.read(authStateProvider).isLoggedIn &&
           !(ref.read(authStateProvider).user?.needsProfileCompletion ?? true);
     }
@@ -54,7 +54,7 @@ Future<bool> ensureLoggedInDialog(
 
   if (result == LoginDialogResult.needsProfile) {
     final path = signupRedirect ?? '';
-    await context.push('${RoutePaths.signup}?redirect=${Uri.encodeComponent(path)}');
+    await context.push('${RoutePaths.signup}?back=1&redirect=${Uri.encodeComponent(path)}');
     return ref.read(authStateProvider).isLoggedIn &&
         !(ref.read(authStateProvider).user?.needsProfileCompletion ?? true);
   }
@@ -96,7 +96,9 @@ final class _LoginDialogState extends ConsumerState<_LoginDialog> with OtpCountd
     setState(() => _loading = true);
     try {
       final res = await ref.read(authStateProvider.notifier).sendOtp(phone, _isdCode);
-      if (!res.isSuccessful) throw ApiException(res.message ?? 'Could not send OTP');
+      // "Please wait" means a code went out moments ago: let them type it.
+      final justSent = res.message?.startsWith('Please wait before') ?? false;
+      if (!res.isSuccessful && !justSent) throw ApiException(res.message ?? 'Could not send OTP');
       setState(() => _step = 2);
       startCountdown();
       _toast('OTP sent to your phone', success: true);

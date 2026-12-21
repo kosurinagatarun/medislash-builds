@@ -1,13 +1,14 @@
+import 'package:medislashapk/features/account/presentation/account_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:medislashapk/features/book/presentation/check_in_screen.dart';
 import 'package:medislashapk/core/api/api_client.dart';
 import 'package:medislashapk/core/api/api_endpoints.dart';
+import 'package:medislashapk/core/api/document_links.dart';
 import 'package:medislashapk/core/auth/auth_providers.dart';
 import 'package:medislashapk/core/theme/app_theme.dart';
 import 'package:medislashapk/features/book/data/appointment_booking_logic.dart';
@@ -257,8 +258,17 @@ final class AppointmentDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(authStateProvider.select((s) => s.isLoggedIn))) {
+      return AcLoginRequired(title: 'Appointment', redirect: '/appointment/$appointmentId');
+    }
     final detail = ref.watch(appointmentDetailProvider(appointmentId));
-    void reload() => ref.invalidate(appointmentDetailProvider(appointmentId));
+    void reload() {
+      ref.invalidate(appointmentDetailProvider(appointmentId));
+      ref.invalidate(appointmentInvoiceProvider(appointmentId));
+      ref.invalidate(appointmentPrescriptionsProvider(appointmentId));
+      ref.invalidate(appointmentPatientFilesProvider);
+      ref.invalidate(appointmentCancelHistoryProvider(appointmentId));
+    }
     return detail.when(
       loading: () => const DsScreen(title: 'Appointment', body: LoadingView()),
       error: (e, _) => DsScreen(title: 'Appointment', body: ErrorStateView(message: e.toString(), onRetry: reload)),
@@ -430,7 +440,7 @@ final class AppointmentDetailScreen extends ConsumerWidget {
                     subtitle: 'Download PDF',
                     onTap: () {
                       final pdf = item['pdf_file']?.toString();
-                      _openUrl(pdf != null && pdf.isNotEmpty ? resolveMediaUrl(pdf) : '${normalizeApiBaseUrl(kApiBaseUrl)}prescription/generatePDF/${item['id']}');
+                      openDocument(context, ref.read(apiClientProvider), pdf != null && pdf.isNotEmpty ? resolveMediaUrl(pdf) : '${normalizeApiBaseUrl(kApiBaseUrl)}prescription/generatePDF/${item['id']}');
                     },
                   ),
               ]),
@@ -537,8 +547,8 @@ final class AppointmentInvoiceScreen extends ConsumerWidget {
             ], totalLabel: paid ? 'Paid online' : 'Total', total: total.isEmpty ? '—' : total),
             const SizedBox(height: 12),
             DsGroup(children: [
-              DsRow(icon: Icons.download_rounded, title: 'Download PDF', onTap: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)),
-              DsRow(icon: Icons.ios_share_rounded, tone: DsTone.green, title: 'Share', onTap: () => Share.share('MediSlash invoice $number\n$url')),
+              DsRow(icon: Icons.download_rounded, title: 'Download PDF', onTap: () => openDocument(context, ref.read(apiClientProvider), url)),
+              DsRow(icon: Icons.ios_share_rounded, tone: DsTone.green, title: 'Share', onTap: () => sharePdf(context, ref.read(apiClientProvider), url, fileName: 'MediSlash-invoice-$number', text: 'MediSlash invoice $number')),
             ]),
             if (payment.isNotEmpty) ...[const DsLabel('Payment'), DsSummary(payment)],
             if (usual != null && usual > 0 && atHospital != null && atHospital > 0) ...[

@@ -41,7 +41,8 @@ import 'package:medislashapk/shared/widgets/design/coupon_box.dart';
 export 'package:medislashapk/features/book/presentation/appointment_detail_screen.dart';
 export 'package:medislashapk/features/book/presentation/visit_pass_screen.dart';
 
-final appointmentsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async {
+final appointmentsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
+  ref.watch(authStateProvider.select((s) => s.user?.id));
   final user = ref.watch(authStateProvider).user;
   if (user == null) return const [];
   final res = await ref.read(apiClientProvider).get(
@@ -53,13 +54,15 @@ final appointmentsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) as
 });
 
 final appointmentDetailProvider =
-    FutureProvider.family<Map<String, dynamic>, String>((ref, id) async {
+    FutureProvider.autoDispose.family<Map<String, dynamic>, String>((ref, id) async {
+  ref.watch(authStateProvider.select((s) => s.user?.id));
   final res = await ref.read(apiClientProvider).get('${ApiEndpoints.getAppointment}/$id', auth: true);
   return res.mapData ?? {};
 });
 
 final appointmentCancelHistoryProvider =
-    FutureProvider.family<List<Map<String, dynamic>>, String>((ref, appointmentId) async {
+    FutureProvider.autoDispose.family<List<Map<String, dynamic>>, String>((ref, appointmentId) async {
+  ref.watch(authStateProvider.select((s) => s.user?.id));
   try {
     final res = await ref.read(apiClientProvider).get(
           ApiEndpoints.appointmentCancelReqHistory(appointmentId),
@@ -72,47 +75,38 @@ final appointmentCancelHistoryProvider =
 });
 
 final appointmentInvoiceProvider =
-    FutureProvider.family<Map<String, dynamic>?, String>((ref, appointmentId) async {
-  try {
-    final res = await ref.read(apiClientProvider).get(
-          'get_invoice/appointment/$appointmentId',
-          auth: true,
-        );
-    if (res.mapData != null && res.mapData!.isNotEmpty) return res.mapData;
-    final list = res.listData;
-    return list.isNotEmpty ? list.first : null;
-  } catch (_) {
-    return null;
-  }
+    FutureProvider.autoDispose.family<Map<String, dynamic>?, String>((ref, appointmentId) async {
+  ref.watch(authStateProvider.select((s) => s.user?.id));
+  final res = await ref.read(apiClientProvider).get(
+        'get_invoice/appointment/$appointmentId',
+        auth: true,
+      );
+  if (res.mapData != null && res.mapData!.isNotEmpty) return res.mapData;
+  final list = res.listData;
+  return list.isNotEmpty ? list.first : null;
 });
 
 final appointmentPrescriptionsProvider =
-    FutureProvider.family<List<Map<String, dynamic>>, String>((ref, appointmentId) async {
-  try {
-    final res = await ref.read(apiClientProvider).get(
-          ApiEndpoints.getPrescriptions,
-          query: {'appointment_id': appointmentId},
-          auth: true,
-        );
-    return res.listData;
-  } catch (_) {
-    return const [];
-  }
+    FutureProvider.autoDispose.family<List<Map<String, dynamic>>, String>((ref, appointmentId) async {
+  ref.watch(authStateProvider.select((s) => s.user?.id));
+  final res = await ref.read(apiClientProvider).get(
+        ApiEndpoints.getPrescriptions,
+        query: {'appointment_id': appointmentId},
+        auth: true,
+      );
+  return res.listData;
 });
 
 final appointmentPatientFilesProvider =
-    FutureProvider.family<List<Map<String, dynamic>>, String>((ref, patientId) async {
+    FutureProvider.autoDispose.family<List<Map<String, dynamic>>, String>((ref, patientId) async {
+  ref.watch(authStateProvider.select((s) => s.user?.id));
   if (patientId.isEmpty) return const [];
-  try {
-    final res = await ref.read(apiClientProvider).get(
-          ApiEndpoints.getFiles,
-          query: {'patient_id': patientId},
-          auth: true,
-        );
-    return res.listData;
-  } catch (_) {
-    return const [];
-  }
+  final res = await ref.read(apiClientProvider).get(
+        ApiEndpoints.getFiles,
+        query: {'patient_id': patientId},
+        auth: true,
+      );
+  return res.listData;
 });
 
 final class AppointmentFlowScreen extends ConsumerStatefulWidget {
@@ -399,6 +393,8 @@ final class _AppointmentFlowScreenState extends ConsumerState<AppointmentFlowScr
     }
 
     setState(() => _loading = true);
+    PaymentResult? paid;
+    Map<String, dynamic>? sent;
     try {
       final paymentPayload = _buildPayload(
         doctor: doctor,
@@ -413,11 +409,13 @@ final class _AppointmentFlowScreenState extends ConsumerState<AppointmentFlowScr
         couponOffAmount: isZoomFullFee && _coupon?.onPlatformFee == true ? 0 : (_coupon?.onPlatformFee == true ? feeSaving : couponSaving),
       );
 
+      sent = paymentPayload;
       final payment = await ref.read(cashfreePaymentServiceProvider).pay(
             amountInr: isZoomFullFee ? zoomPayableTotal : payNow,
             paymentType: isZoomFullFee ? 'AppointmentZoomFull' : 'Appointment',
             payload: paymentPayload,
           );
+      paid = payment;
 
       final res = await bookAppointmentAfterPayment(
         ref,
@@ -430,6 +428,7 @@ final class _AppointmentFlowScreenState extends ConsumerState<AppointmentFlowScr
         throw ApiException(res.message ?? 'Booking failed after payment');
       }
       final id = res.createdId;
+      ref.invalidate(appointmentsProvider);
       if (!mounted) return;
       // The visit is booked; a failed report upload must not look like a failed booking.
       var unsent = 0;
@@ -448,15 +447,22 @@ final class _AppointmentFlowScreenState extends ConsumerState<AppointmentFlowScr
       }
       context.go('/appointment-success/${id ?? '0'}');
     } catch (e) {
+      final unconfirmed = e is PaymentUnconfirmedException ? e.cfOrderId : null;
       await reportFailedBooking(
         ref,
-        failureType: 'payment_failed',
-        failureStage: 'gateway',
+        failureType: paid != null ? 'booking_after_payment' : 'payment_failed',
+        failureStage: paid != null ? 'booking' : 'gateway',
         errorMessage: e.toString(),
         bookingType: 'Appointment',
+        payload: sent,
+        paymentId: paid?.paymentTransactionId,
+        gatewayOrderId: paid?.cfOrderId ?? unconfirmed,
       );
+      // The slot may have just been taken: ask for the times again.
+      ref.invalidate(appointmentSlotsProvider);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+        final text = paid == null ? e.toString() : 'Your payment was received but the booking is not confirmed yet. Check My Appointments before paying again.';
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), duration: Duration(seconds: paid == null ? 4 : 10)));
       }
     } finally {
       if (mounted) setState(() => _loading = false);

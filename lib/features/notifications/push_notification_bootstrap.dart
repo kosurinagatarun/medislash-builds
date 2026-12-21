@@ -1,3 +1,5 @@
+import 'package:medislashapk/core/api/api_endpoints.dart';
+import 'package:medislashapk/core/api/api_client.dart';
 import "dart:async";
 
 import "package:firebase_core/firebase_core.dart";
@@ -26,6 +28,50 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 /// terminate-state delivery on Android/iOS once configured.
 final class PushNotificationBootstrap {
   PushNotificationBootstrap._();
+
+  /// Topic the portal broadcasts to (same name as the website).
+  static const broadcastTopic = 'PATIENT_APP';
+
+  static final _ready = Completer<void>();
+  static ApiClient? _api;
+  static String? _userId;
+
+  /// Saves this phone's push token to the account, now or as soon as Firebase has started.
+  static Future<void> signedIn(ApiClient api, String userId) async {
+    _api = api;
+    _userId = userId;
+    await _ready.future;
+    await _sendToken();
+  }
+
+  /// Stops this phone receiving the previous account's notifications.
+  static Future<void> signedOut() async {
+    _api = null;
+    _userId = null;
+    if (!_ready.isCompleted) return;
+    try {
+      await FirebaseMessaging.instance.deleteToken();
+      await FirebaseMessaging.instance.subscribeToTopic(broadcastTopic);
+    } catch (e) {
+      debugPrint('Push sign-out skipped: $e');
+    }
+  }
+
+  static Future<void> _sendToken() async {
+    try {
+      final token = await FirebaseMessaging.instance.getToken();
+      final api = _api;
+      final userId = _userId;
+      if (token == null || api == null || userId == null) return;
+      await api.post(ApiEndpoints.updateUser, auth: true, data: {'id': userId, 'fcm': token});
+    } catch (e) {
+      // iPhone: the token may not exist yet; onTokenRefresh delivers it.
+      debugPrint('Push token not saved: $e');
+    }
+  }
+
+  static String? linkOf(Map<String, dynamic> data) =>
+      (data['deeplink'] ?? data['deep_link'] ?? data['link'] ?? data['url'])?.toString();
 
   static Future<void> init() async {
     if (kIsWeb) {
@@ -60,9 +106,7 @@ final class PushNotificationBootstrap {
 
     FirebaseMessaging.onMessage.listen((RemoteMessage message) async {
       final notification = message.notification;
-      final deeplink = message.data['deeplink']?.toString() ??
-          message.data['link']?.toString() ??
-          message.data['url']?.toString();
+      final deeplink = linkOf(message.data);
       await LocalNotificationService.showSimple(
         title: notification?.title ?? message.data['title']?.toString() ?? 'Medislash',
         body: notification?.body ?? message.data['body']?.toString() ?? '',
@@ -71,23 +115,22 @@ final class PushNotificationBootstrap {
     });
 
     FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
-      final deeplink = message.data['deeplink']?.toString() ??
-          message.data['link']?.toString() ??
-          message.data['url']?.toString();
+      final deeplink = linkOf(message.data);
       DeepLinkRouterBridge.navigate(deeplink);
     });
 
     final initialMessage = await messaging.getInitialMessage();
     if (initialMessage != null) {
-      final deeplink = initialMessage.data['deeplink']?.toString() ??
-          initialMessage.data['link']?.toString() ??
-          initialMessage.data['url']?.toString();
+      final deeplink = linkOf(initialMessage.data);
       DeepLinkRouterBridge.navigate(deeplink);
     }
 
-    // ignore: discarded_futures
-    messaging.onTokenRefresh.listen((t) => debugPrint('FCM token: $t'));
-    final token = await messaging.getToken();
-    debugPrint('PushNotificationBootstrap: initial token=${token ?? "null"}');
+    messaging.onTokenRefresh.listen((_) => _sendToken());
+    _ready.complete();
+    try {
+      await messaging.subscribeToTopic(broadcastTopic);
+    } catch (e) {
+      debugPrint('Push topic not joined: $e');
+    }
   }
 }

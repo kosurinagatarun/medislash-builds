@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +10,8 @@ import 'package:medislashapk/core/api/api_endpoints.dart';
 import 'package:medislashapk/core/auth/auth_providers.dart';
 import 'package:medislashapk/core/cart/cart_providers.dart';
 import 'package:medislashapk/core/config/platform_fee.dart';
+import 'package:medislashapk/core/api/api_response.dart';
+import 'package:medislashapk/core/payments/after_payment.dart';
 import 'package:medislashapk/core/payments/payment_service.dart';
 import 'package:medislashapk/core/routing/route_paths.dart';
 import 'package:medislashapk/core/theme/app_icons.dart';
@@ -166,15 +170,15 @@ final class _DiagnosticsCartScreenState extends ConsumerState<DiagnosticsCartScr
                 Text('${inr(item.price)} per ${item.extra['is_package'] == true ? 'package' : 'test'}', style: TextStyle(color: AppColors.textMuted, fontSize: 13)),
                 const SizedBox(height: 14),
                 Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  IconButton.filledTonal(tooltip: 'One less', onPressed: qty > 1 ? () => notifier.setQuantity(item.id, qty - 1) : null, icon: const Icon(Icons.remove_rounded)),
+                  IconButton.filledTonal(tooltip: 'One less', onPressed: qty > 1 ? () => notifier.setQuantity(item.id, qty - 1, isPackage: item.extra['is_package'] == true) : null, icon: const Icon(Icons.remove_rounded)),
                   SizedBox(width: 64, child: Text('$qty', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textPrimary, fontSize: 20, fontWeight: FontWeight.w700))),
-                  IconButton.filledTonal(tooltip: 'One more', onPressed: () => notifier.setQuantity(item.id, qty + 1), icon: const Icon(Icons.add_rounded)),
+                  IconButton.filledTonal(tooltip: 'One more', onPressed: () => notifier.setQuantity(item.id, qty + 1, isPackage: item.extra['is_package'] == true), icon: const Icon(Icons.add_rounded)),
                 ]),
                 const SizedBox(height: 8),
                 TextButton(
                   style: TextButton.styleFrom(foregroundColor: AppColors.error),
                   onPressed: () {
-                    notifier.remove(item.id);
+                    notifier.remove(item.id, isPackage: item.extra['is_package'] == true);
                     Navigator.pop(ctx);
                   },
                   child: const Text('Remove from cart'),
@@ -222,7 +226,7 @@ final class _DiagnosticsCartScreenState extends ConsumerState<DiagnosticsCartScr
           Dismissible(
             key: ValueKey('${item.extra['is_package']}-${item.id}'),
             direction: DismissDirection.endToStart,
-            onDismissed: (_) => ref.read(diagnosticsCartProvider.notifier).remove(item.id),
+            onDismissed: (_) => ref.read(diagnosticsCartProvider.notifier).remove(item.id, isPackage: item.extra['is_package'] == true),
             background: Container(alignment: Alignment.centerRight, padding: const EdgeInsets.only(right: 12), child: Icon(Icons.delete_outline_rounded, color: AppColors.error)),
             child: DsListRow(
               leading: QuietTile(item.extra['is_package'] == true ? Icons.inventory_2_outlined : Icons.science_outlined, green: i.isOdd),
@@ -284,6 +288,9 @@ final class DiagnosticsCheckoutScreen extends ConsumerStatefulWidget {
 
 final class _DiagnosticsCheckoutScreenState extends ConsumerState<DiagnosticsCheckoutScreen> {
   bool _loading = false;
+
+  /// Order created for a payment that did not go through.
+  ({String signature, String id})? _unpaidOrder;
   int _step = 0;
 
   /// Lab coupon the server accepted; its discount and payable amount come from the server.
@@ -458,18 +465,26 @@ final class _DiagnosticsCheckoutScreenState extends ConsumerState<DiagnosticsChe
     };
 
     setState(() => _loading = true);
+    PaymentResult? paid;
+    String? orderId;
     try {
-      final createRes = await ref.read(apiClientProvider).post(
-            ApiEndpoints.diagnosticOrders,
-            auth: true,
-            data: orderPayload,
-          );
-      if (!createRes.status && createRes.response != 200) {
-        throw ApiException(createRes.message ?? 'Could not create order');
-      }
-      final orderId = createRes.createdId;
-      if (orderId == null || orderId.isEmpty) {
-        throw ApiException(createRes.message ?? 'Order created but id missing');
+      // Paying again after a cancelled payment reuses the order made for the same details.
+      final signature = jsonEncode(orderPayload);
+      orderId = _unpaidOrder?.signature == signature ? _unpaidOrder!.id : null;
+      if (orderId == null) {
+        final createRes = await ref.read(apiClientProvider).post(
+              ApiEndpoints.diagnosticOrders,
+              auth: true,
+              data: orderPayload,
+            );
+        if (!createRes.status && createRes.response != 200) {
+          throw ApiException(createRes.message ?? 'Could not create order');
+        }
+        orderId = createRes.createdId;
+        if (orderId == null || orderId.isEmpty) {
+          throw ApiException(createRes.message ?? 'Order created but id missing');
+        }
+        _unpaidOrder = (signature: signature, id: orderId);
       }
 
       final payment = await ref.read(cashfreePaymentServiceProvider).pay(
@@ -478,38 +493,63 @@ final class _DiagnosticsCheckoutScreenState extends ConsumerState<DiagnosticsChe
             payload: {
               ...orderPayload,
               'id': orderId,
+              // The server's payment backup looks the order up by this name.
+              'order_id': orderId,
               'name': _patientName.text.trim().isNotEmpty ? _patientName.text.trim() : user.displayName,
               'desc': _coupon == null ? 'Platform fee' : 'Platform fee (coupon ${_coupon!.code})',
             },
           );
 
-      await ref.read(apiClientProvider).post(
-            '${ApiEndpoints.diagnosticOrders}/$orderId/payment-status',
-            auth: true,
-            data: {
-              'payment_status': 'paid',
-              'transaction_id': payment.paymentTransactionId,
-            },
-          );
-
-      await ref.read(diagnosticsCartProvider.notifier).clear();
-      if (!mounted) return;
-      context.go('/diagnostics/order-success/$orderId');
+      paid = payment;
+      await _markOrderPaid(orderId, payment.paymentTransactionId);
     } catch (e) {
+      final unconfirmed = e is PaymentUnconfirmedException ? e.cfOrderId : null;
       await reportFailedBooking(
         ref,
-        failureType: 'payment_failed',
-        failureStage: 'gateway',
+        failureType: paid != null ? 'booking_after_payment' : 'payment_failed',
+        failureStage: paid != null ? 'payment_status' : 'gateway',
         errorMessage: e.toString(),
         bookingType: 'DiagnosticsOrder',
-        payload: orderPayload,
+        payload: {...orderPayload, if (orderId != null) 'order_id': orderId},
+        paymentId: paid?.paymentTransactionId,
+        gatewayOrderId: paid?.cfOrderId ?? unconfirmed,
       );
-      if (mounted) {
+      if ((paid != null || unconfirmed != null) && orderId != null) {
+        await _openUnconfirmedOrder(orderId);
+      } else if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
       }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _markOrderPaid(String orderId, String transactionId) async {
+    final res = await retryAfterPayment<ApiResponse>(
+      () => ref.read(apiClientProvider).post(
+            '${ApiEndpoints.diagnosticOrders}/$orderId/payment-status',
+            auth: true,
+            data: {'payment_status': 'paid', 'transaction_id': transactionId},
+          ),
+      done: (res) => res.isSuccessful,
+      attempts: 5,
+    );
+    if (!res.isSuccessful) throw ApiException(res.message ?? 'Payment not confirmed yet');
+    _unpaidOrder = null;
+    await ref.read(diagnosticsCartProvider.notifier).clear();
+    if (mounted) context.go('/diagnostics/order-success/$orderId');
+  }
+
+  /// Money may have left the account: empty the cart so it is not paid twice, and show the order.
+  Future<void> _openUnconfirmedOrder(String orderId) async {
+    _unpaidOrder = null;
+    await ref.read(diagnosticsCartProvider.notifier).clear();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('We are still confirming your payment. Please do not pay again. Check this order in a few minutes.'),
+      duration: Duration(seconds: 10),
+    ));
+    context.go('/diagnostics/orders/$orderId');
   }
 
   void _snack(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));

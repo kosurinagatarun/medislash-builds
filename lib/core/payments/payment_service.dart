@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:medislashapk/core/api/api_client.dart';
 import 'package:medislashapk/core/api/api_endpoints.dart';
 import 'package:medislashapk/core/api/api_response.dart';
+import 'package:medislashapk/core/payments/after_payment.dart';
 
 final paymentGatewaysProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async {
   final res = await ref.read(apiClientProvider).get(ApiEndpoints.paymentGateways);
@@ -168,48 +169,45 @@ final class CashfreePaymentService {
   }
 
   Future<String> _resolvePaymentId(String orderId) async {
-    for (var attempt = 1; attempt <= 12; attempt++) {
-      final res = await _ref.read(apiClientProvider).get(
-            '${ApiEndpoints.verifyCfPayment}?order_id=${Uri.encodeComponent(orderId)}',
-            auth: true,
-          );
-      final paymentId = res.mapData?['payment_id']?.toString() ??
-          (res.data is Map ? (res.data as Map)['payment_id']?.toString() : null);
-      if (paymentId != null && paymentId.isNotEmpty) {
-        return paymentId;
-      }
-      await Future<void>.delayed(Duration(milliseconds: attempt <= 4 ? 750 : 1200));
+    String? paymentIdIn(ApiResponse res) =>
+        res.mapData?['payment_id']?.toString() ?? (res.data is Map ? (res.data as Map)['payment_id']?.toString() : null);
+    var notPaid = false;
+    try {
+      final res = await retryAfterPayment<ApiResponse>(
+        () => _ref.read(apiClientProvider).get(
+              '${ApiEndpoints.verifyCfPayment}?order_id=${Uri.encodeComponent(orderId)}',
+              auth: true,
+            ),
+        done: (res) => paymentIdIn(res)?.isNotEmpty ?? false,
+        attempts: 12,
+        wait: (attempt) => Duration(milliseconds: attempt <= 4 ? 750 : 1200),
+      );
+      final paymentId = paymentIdIn(res);
+      if (paymentId != null && paymentId.isNotEmpty) return paymentId;
+      notPaid = res.mapData?['payment_status'] == 'FAILED';
+    } on SessionExpiredException {
+      rethrow;
+    } catch (_) {
+      // Never answered: same as not confirmed.
     }
-    throw ApiException(
-      'Payment completed but confirmation is still pending. Check your orders in a minute.',
-    );
+    // The gateway is sure nothing was taken: an ordinary failure, so the cart stays for another try.
+    if (notPaid) throw ApiException('Payment failed or was cancelled');
+    throw PaymentUnconfirmedException(orderId);
   }
 }
 
 Future<ApiResponse> bookAppointmentAfterPayment(
   WidgetRef ref,
   Map<String, dynamic> appointmentDetails,
-) async {
-  ApiResponse? last;
-  for (var attempt = 1; attempt <= 8; attempt++) {
-    final res = await ref.read(apiClientProvider).post(
+) {
+  return retryAfterPayment<ApiResponse>(
+    () => ref.read(apiClientProvider).post(
           ApiEndpoints.addAppointment,
           auth: true,
           data: appointmentDetails,
-        );
-    if (res.status || res.response == 200) return res;
-    last = res;
-    if (attempt < 8) {
-      await Future<void>.delayed(Duration(milliseconds: attempt <= 4 ? 750 : 1200 * (attempt - 3)));
-    }
-  }
-  return last ??
-      ApiResponse(
-        status: false,
-        response: 201,
-        message:
-            'Payment received but we could not confirm your booking yet. Check My Appointments or contact support.',
-      );
+        ),
+    done: (res) => res.status || res.response == 200,
+  );
 }
 
 Future<void> reportFailedBooking(
@@ -219,6 +217,8 @@ Future<void> reportFailedBooking(
   required String errorMessage,
   required String bookingType,
   Map<String, dynamic>? payload,
+  String? paymentId,
+  String? gatewayOrderId,
 }) async {
   try {
     await ref.read(apiClientProvider).post(
@@ -230,6 +230,8 @@ Future<void> reportFailedBooking(
             'error_message': errorMessage,
             'booking_type': bookingType,
             'payload': payload == null ? null : jsonEncode(payload),
+            if (paymentId != null) 'payment_id': paymentId,
+            if (gatewayOrderId != null) 'gateway_order_id': gatewayOrderId,
           },
         );
   } catch (_) {

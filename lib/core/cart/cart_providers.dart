@@ -229,16 +229,16 @@ final class DiagnosticsCartNotifier extends StateNotifier<List<CartItem>> {
     await _persist();
   }
 
-  Future<void> setQuantity(dynamic id, int quantity) async {
+  Future<void> setQuantity(dynamic id, int quantity, {bool? isPackage}) async {
     _mutatedBeforeHydrate = true;
     await _ensureLoaded();
     if (quantity <= 0) {
-      await remove(id);
+      await remove(id, isPackage: isPackage);
       return;
     }
     state = [
       for (final item in state)
-        if ('${item.id}' == '$id')
+        if (_matches(item, id, isPackage))
           CartItem(
             id: item.id,
             name: item.name,
@@ -253,10 +253,14 @@ final class DiagnosticsCartNotifier extends StateNotifier<List<CartItem>> {
     await _persist();
   }
 
-  Future<void> remove(dynamic id) async {
+  /// A test and a package can share a number; [isPackage] says which one is meant.
+  bool _matches(CartItem item, dynamic id, bool? isPackage) =>
+      '${item.id}' == '$id' && (isPackage == null || (item.extra['is_package'] == true) == isPackage);
+
+  Future<void> remove(dynamic id, {bool? isPackage}) async {
     _mutatedBeforeHydrate = true;
     await _ensureLoaded();
-    state = state.where((e) => '${e.id}' != '$id').toList();
+    state = state.where((e) => !_matches(e, id, isPackage)).toList();
     await _persist();
   }
 

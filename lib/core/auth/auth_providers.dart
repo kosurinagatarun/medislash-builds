@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:medislashapk/core/api/api_client.dart';
@@ -159,8 +160,11 @@ final class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> logout() async {
+    final token = state.user?.token;
     await SecureStorage.clearSession();
     state = const AuthState();
+    // Tell the server too, so the old sign-in and its notifications stop. Never holds up logging out.
+    if (token != null && token.isNotEmpty) unawaited(_ref.read(apiClientProvider).revokeToken(token));
   }
 
   void clearSessionExpiredFlag() {

@@ -1,3 +1,4 @@
+import 'package:medislashapk/core/files/share_origin.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -222,7 +223,7 @@ final class _VitalsHubScreenState extends ConsumerState<VitalsHubScreen> {
                       '$label readings for ${familyMemberName(member)}',
                       for (final e in readings)
                         '${acText(e.row['date'])} ${acText(e.row['time'])}: ${e.r.text}${e.r.note.isEmpty ? '' : ' (${e.r.note})'}',
-                    ].join('\n'));
+                    ].join('\n'), sharePositionOrigin: shareOrigin(context));
                   }),
                 acRow(AcIcons.steth, 1, 'Consult about my readings', subtitle: 'Find a doctor', onTap: () => context.go(RoutePaths.doctors)),
                 acRow(AcIcons.calendar, 0, 'Dates', subtitle: '${DateFormat('d MMM y').format(_start)} to ${DateFormat('d MMM y').format(_end)}', onTap: _pickRange),

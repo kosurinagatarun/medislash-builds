@@ -44,7 +44,8 @@ final class _LoginScreenState extends ConsumerState<LoginScreen> with OtpCountdo
     setState(() => _loading = true);
     try {
       final res = await ref.read(authStateProvider.notifier).sendOtp(phone, _isdCode);
-      if (!res.isSuccessful) throw ApiException(res.message ?? 'Could not send OTP');
+      final justSent = res.message?.startsWith('Please wait before') ?? false;
+      if (!res.isSuccessful && !justSent) throw ApiException(res.message ?? 'Could not send OTP');
       setState(() => _step = 2);
       startCountdown();
       _toast('OTP sent to your phone', success: true);
@@ -143,9 +144,12 @@ final class _LoginScreenState extends ConsumerState<LoginScreen> with OtpCountdo
 /// Create an account (name and number, then the same one-time code as log in),
 /// and complete the profile of a signed-in patient.
 final class SignupScreen extends ConsumerStatefulWidget {
-  const SignupScreen({super.key, this.redirect});
+  const SignupScreen({super.key, this.redirect, this.goBack = false});
 
   final String? redirect;
+
+  /// Opened on top of a half-filled form: go back to it instead of opening [redirect] afresh.
+  final bool goBack;
 
   @override
   ConsumerState<SignupScreen> createState() => _SignupScreenState();
@@ -236,7 +240,9 @@ final class _SignupScreenState extends ConsumerState<SignupScreen> with OtpCount
     setState(() => _loading = true);
     try {
       final res = await ref.read(authStateProvider.notifier).sendOtp(phone, _isdCode);
-      if (!res.isSuccessful) throw ApiException(res.message ?? 'Could not send OTP');
+      // "Please wait" means a code went out moments ago: let them type it.
+      final justSent = res.message?.startsWith('Please wait before') ?? false;
+      if (!res.isSuccessful && !justSent) throw ApiException(res.message ?? 'Could not send OTP');
       setState(() => _codeStep = true);
       startCountdown();
       _toast('OTP sent to your phone', success: true);
@@ -270,7 +276,13 @@ final class _SignupScreenState extends ConsumerState<SignupScreen> with OtpCount
     }
   }
 
-  void _leave() => context.go(widget.redirect?.isNotEmpty == true ? widget.redirect! : RoutePaths.home);
+  void _leave() {
+    if (widget.goBack && context.canPop()) {
+      context.pop();
+    } else {
+      context.go(widget.redirect?.isNotEmpty == true ? widget.redirect! : RoutePaths.home);
+    }
+  }
 
   Future<void> _submit() async {
     if (!_namesGiven()) return;

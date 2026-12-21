@@ -1,3 +1,4 @@
+import 'package:medislashapk/core/files/share_origin.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -334,7 +335,7 @@ final class _HospitalDetailScreenState extends ConsumerState<HospitalDetailScree
         header: PhotoHero(imageUrl: imageUrl, title: title, place: [place, city].where((e) => e.isNotEmpty).toSet().join(', '), pill: hospitalNabh(clinic) ? 'NABH accredited' : null),
         headerHeight: photoHeroHeight(context),
         onBack: _back,
-        actions: [OverlapButton(tooltip: 'Share', icon: Icons.ios_share_rounded, onPressed: () => Share.share('$title\n${_websiteUrl(clinic, widget.hospitalId)}'))],
+        actions: [OverlapButton(tooltip: 'Share', icon: Icons.ios_share_rounded, onPressed: () => Share.share('$title\n${_websiteUrl(clinic, widget.hospitalId)}', sharePositionOrigin: shareOrigin(context)))],
         onRefresh: () async => refresh(),
         slivers: [
           overlapBox(

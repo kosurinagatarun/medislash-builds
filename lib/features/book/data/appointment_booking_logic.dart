@@ -269,7 +269,7 @@ String appointmentSlotsCacheKey(AppointmentSlotsRequest request) {
   return '${request.doctorUserId}|${request.clinicId ?? ''}|${request.appointmentType}|${request.typeApiLabel}|$dateIso';
 }
 
-final appointmentSlotsProvider = FutureProvider.family<List<AppointmentSlot>, AppointmentSlotsRequest>((ref, request) {
+final appointmentSlotsProvider = FutureProvider.autoDispose.family<List<AppointmentSlot>, AppointmentSlotsRequest>((ref, request) {
   return fetchAppointmentSlots(
     ref: ref,
     doctorUserId: request.doctorUserId,

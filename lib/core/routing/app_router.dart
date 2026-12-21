@@ -138,7 +138,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: RoutePaths.signup,
-        builder: (_, state) => SignupScreen(redirect: state.uri.queryParameters['redirect']),
+        builder: (_, state) => SignupScreen(
+          redirect: state.uri.queryParameters['redirect'],
+          goBack: state.uri.queryParameters['back'] == '1',
+        ),
       ),
       GoRoute(
         path: RoutePaths.doctor,

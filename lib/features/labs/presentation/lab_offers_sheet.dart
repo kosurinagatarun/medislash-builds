@@ -1,3 +1,4 @@
+import 'package:medislashapk/core/files/share_origin.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -107,7 +108,7 @@ final class _OfferCard extends StatelessWidget {
               IconButton(
                 tooltip: 'Share',
                 visualDensity: VisualDensity.compact,
-                onPressed: () => Share.share('Use code ${offer.code} on MediSlash for ${offer.percent == offer.percent.roundToDouble() ? offer.percent.round() : offer.percent}% off your lab booking. https://medislash.in'),
+                onPressed: () => Share.share('Use code ${offer.code} on MediSlash for ${offer.percent == offer.percent.roundToDouble() ? offer.percent.round() : offer.percent}% off your lab booking. https://medislash.in', sharePositionOrigin: shareOrigin(context)),
                 icon: Icon(Icons.ios_share_rounded, size: 18, color: AppColors.textMuted),
               ),
           ]),
@@ -120,7 +121,7 @@ final class _OfferCard extends StatelessWidget {
             Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(
-                onPressed: () => Share.share('Use code ${offer.code} on MediSlash and save on your lab booking. https://medislash.in'),
+                onPressed: () => Share.share('Use code ${offer.code} on MediSlash and save on your lab booking. https://medislash.in', sharePositionOrigin: shareOrigin(context)),
                 icon: const Icon(Icons.ios_share_rounded, size: 16),
                 label: const Text('Share'),
               ),
@@ -152,7 +153,7 @@ final class _InviteCard extends StatelessWidget {
           Text(info.code, style: TextStyle(color: AppColors.primary, fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: 1)),
           const Spacer(),
           FilledButton.tonalIcon(
-            onPressed: () => Share.share('Book your lab tests on MediSlash and get ${p(info.friendPercent)}% off your first booking. Use my code ${info.code}. https://medislash.in'),
+            onPressed: () => Share.share('Book your lab tests on MediSlash and get ${p(info.friendPercent)}% off your first booking. Use my code ${info.code}. https://medislash.in', sharePositionOrigin: shareOrigin(context)),
             icon: const Icon(Icons.ios_share_rounded, size: 16),
             label: const Text('Share code'),
           ),

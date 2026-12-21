@@ -97,35 +97,37 @@ AppUpdatePolicy _policyFromAndroidMap(Map<String, dynamic> android, {String fall
   );
 }
 
-AppUpdatePolicy _policyFromConfigRows(List<Map<String, dynamic>> rows) {
+/// Each store has its own build numbers, so an iPhone must never follow the Android rules.
+AppUpdatePolicy policyFromConfigRows(List<Map<String, dynamic>> rows, {required bool ios}) {
+  final p = ios ? 'ios' : 'android';
   String v(String key, [String fb = '']) => configValue(rows, key, fb);
-  final play = v('play_store_link', 'https://play.google.com/store/apps/details?id=in.medislash.app');
-  final force = _parseBool(v('android_force_update')) || _parseBool(v('android_force_update_box_enable'));
-  final soft = _parseBool(v('android_update_box_enable'));
+  final store = ios ? v('app_store_link') : v('play_store_link', 'https://play.google.com/store/apps/details?id=in.medislash.app');
+  final force = _parseBool(v('${p}_force_update')) || _parseBool(v('${p}_force_update_box_enable'));
+  final soft = _parseBool(v('${p}_update_box_enable'));
   return AppUpdatePolicy(
-    latestBuild: _parseBuild(v('android_latest_build')),
-    minBuild: _parseBuild(v('android_min_build')),
+    latestBuild: _parseBuild(v('${p}_latest_build')),
+    minBuild: _parseBuild(v('${p}_min_build')),
     forceUpdate: force,
     softUpdateEnabled: soft,
-    title: v('android_update_title', force ? 'Update required' : 'Update available'),
+    title: v('${p}_update_title', force ? 'Update required' : 'Update available'),
     message: v(
       'android_update_message',
       force
           ? 'A new version of Medislash is required. Please update to continue using the app.'
           : 'A new version of Medislash is available. Please update for the latest features and fixes.',
     ),
-    storeUrl: v('android_store_url', play),
-    latestVersion: v('android_latest_version', v('android_android_app_version')),
+    storeUrl: v('${p}_store_url', store),
+    latestVersion: v('${p}_latest_version', v(ios ? 'ios_app_version' : 'android_android_app_version')),
   );
 }
 
 final appUpdatePolicyProvider = FutureProvider<AppUpdatePolicy>((ref) async {
   final config = await ref.watch(appConfigProvider.future);
-  final playFallback = configValue(
-    config,
-    'play_store_link',
-    'https://play.google.com/store/apps/details?id=in.medislash.app',
-  );
+  final ios = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+  final platform = ios ? 'ios' : 'android';
+  final playFallback = ios
+      ? configValue(config, 'app_store_link')
+      : configValue(config, 'play_store_link', 'https://play.google.com/store/apps/details?id=in.medislash.app');
 
   // Prefer dedicated public endpoint when backend ships it.
   for (final endpoint in [ApiEndpoints.appConfig, ApiEndpoints.appConfigAlt]) {
@@ -133,12 +135,12 @@ final appUpdatePolicyProvider = FutureProvider<AppUpdatePolicy>((ref) async {
       final res = await ref.read(apiClientProvider).get(endpoint);
       final raw = res.mapData ?? (res.data is Map ? Map<String, dynamic>.from(res.data as Map) : null);
       if (raw == null || raw.isEmpty) continue;
-      final android = raw['android'];
+      final android = raw[platform];
       if (android is Map) {
         final policy = _policyFromAndroidMap(Map<String, dynamic>.from(android), fallbackStore: playFallback);
         // Merge legacy checkbox flags from configurations when app-config omits soft box.
-        final softLegacy = _parseBool(configValue(config, 'android_update_box_enable'));
-        final forceLegacy = _parseBool(configValue(config, 'android_force_update_box_enable'));
+        final softLegacy = _parseBool(configValue(config, '${platform}_update_box_enable'));
+        final forceLegacy = _parseBool(configValue(config, '${platform}_force_update_box_enable'));
         return AppUpdatePolicy(
           latestBuild: policy.latestBuild,
           minBuild: policy.minBuild,
@@ -150,7 +152,7 @@ final appUpdatePolicyProvider = FutureProvider<AppUpdatePolicy>((ref) async {
           latestVersion: policy.latestVersion,
         );
       }
-      if (raw.containsKey('latest_build') || raw.containsKey('min_build')) {
+      if (!ios && (raw.containsKey('latest_build') || raw.containsKey('min_build'))) {
         return _policyFromAndroidMap(raw, fallbackStore: playFallback);
       }
     } catch (_) {
@@ -158,7 +160,7 @@ final appUpdatePolicyProvider = FutureProvider<AppUpdatePolicy>((ref) async {
     }
   }
 
-  return _policyFromConfigRows(config);
+  return policyFromConfigRows(config, ios: ios);
 });
 
 final packageInfoProvider = FutureProvider<PackageInfo>((ref) async {

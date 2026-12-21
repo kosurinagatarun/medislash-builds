@@ -33,7 +33,7 @@ final class _UploadFileScreenState extends ConsumerState<UploadFileScreen> {
 
   Future<void> _pick() async {
     try {
-      final file = await pickPatientFile();
+      final file = await pickPatientFile(context);
       if (file == null || !mounted) return;
       setState(() => _file = file);
       if (_name.text.trim().isEmpty) _name.text = file.name.replaceFirst(RegExp(r'\.[^.]+$'), '');

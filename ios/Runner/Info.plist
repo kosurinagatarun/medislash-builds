@@ -48,7 +48,7 @@
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Medislash needs the camera for your video consultation with the doctor.</string>
+	<string>Medislash needs the camera to photograph your medical reports and for video consultations with your doctor.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Medislash needs the microphone for your video consultation with the doctor.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:medislashapk/core/api/api_client.dart';
 import 'package:medislashapk/core/api/api_endpoints.dart';
+import 'package:medislashapk/core/api/document_links.dart';
 import 'package:medislashapk/core/auth/auth_providers.dart';
 import 'package:medislashapk/core/routing/route_paths.dart';
 import 'package:medislashapk/core/theme/app_theme.dart';
@@ -31,7 +32,8 @@ final prescriptionDetailsProvider = FutureProvider.autoDispose<List<Map<String, 
 });
 
 Future<void> _launch(BuildContext context, String url) async {
-  final uri = Uri.tryParse(url);
+  final link = await browserDocumentUrl(ProviderScope.containerOf(context, listen: false).read(apiClientProvider), url);
+  final uri = link == null ? null : Uri.tryParse(link);
   final opened = uri != null && await launchUrl(uri, mode: LaunchMode.externalApplication).catchError((_) => false);
   if (!opened && context.mounted) acToast(context, 'Could not open this file');
 }
@@ -52,7 +54,7 @@ Future<void> acDocumentSheet(BuildContext context, {required String title, requi
               }),
               acRow(AcIcons.share, 1, 'Share', onTap: () {
                 Navigator.pop(ctx);
-                Share.share('$title\n$url');
+                sharePdf(context, ProviderScope.containerOf(context, listen: false).read(apiClientProvider), url, fileName: title, text: title);
               }),
             ]),
           ]),
@@ -358,7 +360,7 @@ final class PrescriptionViewScreen extends ConsumerWidget {
         DsGroup(children: [
           acRow(AcIcons.down, 0, 'Download PDF', onTap: () => _download(context, item)),
           // Without a stored file the only address needs this account's login.
-          if (_stored(item).isNotEmpty) acRow(AcIcons.share, 1, 'Share', onTap: () => Share.share('Prescription from $doctor\n${prescriptionUrl(item)}')),
+          if (_stored(item).isNotEmpty) acRow(AcIcons.share, 1, 'Share', onTap: () => sharePdf(context, ref.read(apiClientProvider), prescriptionUrl(item)!, fileName: 'MediSlash-prescription', text: 'Prescription from $doctor')),
         ]),
         const DsLabel('Visit'),
         DsSummary([
